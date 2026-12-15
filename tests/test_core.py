@@ -371,6 +371,7 @@ class CoreHelpersTest(unittest.TestCase):
 
     def test_patch_build_main_js_preserves_app_name_and_is_idempotent(self) -> None:
         sample = (
+            'const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, dialog, shell } = require("electron");\n'
             'const path = require("path");\n'
             'const fs = require("fs");\n'
             'const appDir = fs.existsSync(path.join(__dirname, "..", "app")) ? path.join(__dirname, "..", "app") : path.join(path.dirname(process.execPath), "app");\n'
@@ -388,17 +389,31 @@ class CoreHelpersTest(unittest.TestCase):
             '});\n'
             'app.on("browser-window-created", () => {});\n'
             'app.once("ready", () => {\n'
+            '\tif (fs.existsSync(iconPath)) {\n'
+            '\t\ttry {\n'
             '\t\t\ttray = new Tray(iconPath);\n'
             '\t\t\ttray.setToolTip("Zalo");\n'
+            '\t\t\ttray.on("click", showMainWindow);\n'
+            '\t\t\ttray.on("double-click", showMainWindow);\n'
+            '\t\t\tupdateTrayVisibilityMenu();\n'
+            '\t\t} catch (e) {\n'
+            '\t\t\tconsole.error("Tray init failed:", e);\n'
+            '\t\t}\n'
+            '\t}\n'
             '\tupdateTrayVisibilityMenu();\n'
             '\tzcall.start({});\n'
             '});\n'
         )
         patched, changed = patch_build_main_js(sample)
         self.assertTrue(changed)
+        self.assertIn('shell, powerMonitor } = require("electron");', patched)
         self.assertIn('app.setName("Zalo");', patched)
+        self.assertIn('app.setMaxListeners(30);', patched)
         self.assertIn('(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop")', patched)
+        self.assertIn('function createOrRebuildTray(reason)', patched)
         self.assertIn('tray.setToolTip("UZalo");', patched)
+        self.assertIn('rebuildTray: createOrRebuildTray', patched)
+        self.assertIn('powerMonitor,', patched)
         self.assertIn('uzalo-attention.js', patched)
         self.assertIn('uzaloAttention.getTrayMenuItems', patched)
         self.assertIn('showMainWindow();', patched)
@@ -522,16 +537,54 @@ class CoreHelpersTest(unittest.TestCase):
 
     def test_patch_tray_badge_js_updates_tooltip_and_is_idempotent(self) -> None:
         sample = (
+            'let _tray = null, _nativeImage = null, _iconPath = null, _baseBuffer = null, _lastCount = 0;\n'
+            'const renderTrayBadge = (_buf, c) => Buffer.from("badge-" + c);\n'
+            'function register({ app, tray, nativeImage, iconPath }) {\n'
+            '\t_tray = tray; _nativeImage = nativeImage; _iconPath = iconPath; _baseBuffer = Buffer.from("base");\n'
+            '\tapp.setBadgeCount = (c) => { setCount(c); return true; };\n'
+            '}\n'
             'function setCount(rawCount) {\n'
+            '\tconst count = Number.parseInt(rawCount, 10) || 0;\n'
+            '\tif (count === _lastCount) return;\n'
+            '\t_lastCount = count;\n'
             '\t_tray.setImage(count > 0 ? _nativeImage.createFromBuffer(renderTrayBadge(_baseBuffer, count)) : _iconPath);\n'
             '}\n'
+            'module.exports = { register };\n'
         )
         patched, changed = patch_tray_badge_js(sample)
         self.assertTrue(changed)
         self.assertIn('_tray.setToolTip(count > 0 ? `UZalo (${count} chưa đọc)` : "UZalo");', patched)
+        self.assertIn('function rebindTray(nextTray)', patched)
+        self.assertIn('module.exports = { register, rebindTray };', patched)
         patched_again, changed_again = patch_tray_badge_js(patched)
         self.assertFalse(changed_again)
         self.assertEqual(patched_again, patched)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            driver = (
+                "const vm = require('vm'), assert = require('assert');\n"
+                "const makeTray = () => ({ imgs: [], tips: [], isDestroyed: () => false, setImage(i){ this.imgs.push(i); }, setToolTip(t){ this.tips.push(t); } });\n"
+                "const t1 = makeTray(), t2 = makeTray();\n"
+                "const app = {};\n"
+                "const nativeImage = { createFromBuffer: (b) => b.toString() };\n"
+                "const mod = { exports: {} }, g = {};\n"
+                "vm.runInNewContext("
+                + json.dumps(patched)
+                + ", { module: mod, exports: mod.exports, Buffer, global: g });\n"
+                "mod.exports.register({ app, tray: t1, nativeImage, iconPath: '/tmp/icon.png' });\n"
+                "app.setBadgeCount(4);\n"
+                "assert.deepStrictEqual(t1.imgs, ['badge-4']);\n"
+                "assert.deepStrictEqual(t1.tips, ['UZalo (4 chưa đọc)']);\n"
+                "mod.exports.rebindTray(t2);\n"
+                "assert.deepStrictEqual(t2.imgs, ['badge-4']);\n"
+                "assert.deepStrictEqual(t2.tips, ['UZalo (4 chưa đọc)']);\n"
+                "assert.strictEqual(g.__uzaloRebindTrayBadge, mod.exports.rebindTray);\n"
+            )
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
     def test_patch_zcall_incoming_and_window_js(self) -> None:
         incoming_sample = (
@@ -881,6 +934,101 @@ class CoreHelpersTest(unittest.TestCase):
             const dig = ctrl.checkDueDigest(digestDt);
             assert.ok(dig && dig.title.includes('11:30'));
             assert.strictEqual(ctrl.checkDueDigest(digestDt), null);
+            """
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_runtime_tray_dbus_watchdog_and_power_recovery_node(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+        js_path = Path(__file__).resolve().parent.parent / "uzalo" / "runtime" / "uzalo_attention.js"
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = f"""
+            const assert = require('assert');
+            const {{ EventEmitter }} = require('events');
+            const {{
+              parseRegisteredStatusNotifierItems,
+              checkProcessTrayRegistered,
+              createAttentionController
+            }} = require({json.dumps(str(js_path))});
+
+            const parsed = parseRegisteredStatusNotifierItems(
+              "(<[':1.54@/org/ayatana/NotificationItem/software_update_available', ':1.2818@/StatusNotifierItem']>,)"
+            );
+            assert.deepStrictEqual(parsed, [
+              {{ raw: ':1.54@/org/ayatana/NotificationItem/software_update_available', busName: ':1.54' }},
+              {{ raw: ':1.2818@/StatusNotifierItem', busName: ':1.2818' }}
+            ]);
+
+            const makeExecMock = (pidMap, watcherUp = true) => (_cmd, args, _opts, cb) => {{
+              const method = args[args.indexOf('--method') + 1];
+              if (method === 'org.freedesktop.DBus.Properties.Get') {{
+                if (!watcherUp) return cb(new Error('ServiceUnknown'));
+                const list = Object.keys(pidMap).map((b) => `'${{b}}@/StatusNotifierItem'`).join(', ');
+                return cb(null, `(<[${{list}}]>,)`);
+              }}
+              if (method === 'org.freedesktop.DBus.GetConnectionUnixProcessID') {{
+                const bus = args[args.length - 1];
+                if (Object.prototype.hasOwnProperty.call(pidMap, bus)) {{
+                  return cb(null, `(uint32 ${{pidMap[bus]}},)`);
+                }}
+                return cb(new Error('NameHasNoOwner'));
+              }}
+              cb(new Error('unexpected method'));
+            }};
+
+            let checks = 0;
+            checkProcessTrayRegistered({{
+              pid: 281340,
+              platform: 'linux',
+              execFileFn: makeExecMock({{ ':1.1094': 219521, ':1.2818': 281340 }}, true)
+            }}, (res) => {{
+              checks += 1;
+              assert.deepStrictEqual(res, {{ watcherAvailable: true, registered: true }});
+            }});
+            checkProcessTrayRegistered({{
+              pid: 281340,
+              platform: 'linux',
+              execFileFn: makeExecMock({{ ':1.1094': 219521, ':1.2818': 214979 }}, true)
+            }}, (res) => {{
+              checks += 1;
+              assert.deepStrictEqual(res, {{ watcherAvailable: true, registered: false }});
+            }});
+            checkProcessTrayRegistered({{
+              pid: 281340,
+              platform: 'linux',
+              execFileFn: makeExecMock({{}}, false)
+            }}, (res) => {{
+              checks += 1;
+              assert.deepStrictEqual(res, {{ watcherAvailable: false, registered: false }});
+            }});
+            assert.strictEqual(checks, 3);
+
+            const pm = new EventEmitter();
+            const rebuildReasons = [];
+            const ctrl = createAttentionController({{
+              settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
+              inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
+              platform: 'linux',
+              pid: 281340,
+              powerUnlockDelayMs: 20,
+              execFileFn: makeExecMock({{ ':1.1094': 219521 }}, true)
+            }});
+            ctrl.register({{
+              powerMonitor: pm,
+              rebuildTray: (reason) => {{
+                rebuildReasons.push(reason);
+                return true;
+              }}
+            }});
+            pm.emit('unlock-screen');
+            setTimeout(() => {{
+              assert.deepStrictEqual(rebuildReasons, ['unlock-screen']);
+              process.exit(0);
+            }}, 80);
             """
             proc = subprocess.run(
                 [node_bin, "-e", driver], capture_output=True, text=True, check=False

@@ -55,6 +55,10 @@ _ENDED_RESET_NEW = """\tif (state.phase === "ended") {
 
 _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
     (
+        'const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, dialog, shell } = require("electron");',
+        'const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, dialog, shell, powerMonitor } = require("electron");',
+    ),
+    (
         'const path = require("path");\nconst fs = require("fs");',
         'const path = require("path");\n'
         'const fs = require("fs");',
@@ -71,6 +75,10 @@ _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
         "}",
     ),
     (
+        'app.setName("Zalo");',
+        'app.setName("Zalo");\nif (typeof app.setMaxListeners === "function") app.setMaxListeners(30);',
+    ),
+    (
         '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : "zalo.desktop";',
         '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : (process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");',
     ),
@@ -84,8 +92,45 @@ _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
         "\tstartHidden.release();\n\tshowMainWindow();\n});\napp.on(\"browser-window-created\"",
     ),
     (
-        '\t\t\ttray.setToolTip("Zalo");',
-        '\t\t\ttray.setToolTip("UZalo");',
+        "\tif (fs.existsSync(iconPath)) {\n"
+        "\t\ttry {\n"
+        "\t\t\ttray = new Tray(iconPath);\n"
+        '\t\t\ttray.setToolTip("Zalo");\n'
+        '\t\t\ttray.on("click", showMainWindow);\n'
+        '\t\t\ttray.on("double-click", showMainWindow);\n'
+        "\t\t\tupdateTrayVisibilityMenu();\n"
+        "\t\t} catch (e) {\n"
+        '\t\t\tconsole.error("Tray init failed:", e);\n'
+        "\t\t}\n"
+        "\t}",
+        "\tfunction createOrRebuildTray(reason) {\n"
+        "\t\tif (isAppQuitting || !fs.existsSync(iconPath)) return false;\n"
+        "\t\tif (tray) {\n"
+        "\t\t\ttry {\n"
+        "\t\t\t\tif (!tray.isDestroyed()) tray.destroy();\n"
+        "\t\t\t} catch (_) {}\n"
+        "\t\t\ttray = null;\n"
+        "\t\t}\n"
+        "\t\ttry {\n"
+        "\t\t\ttray = new Tray(iconPath);\n"
+        '\t\t\ttray.setToolTip("UZalo");\n'
+        '\t\t\ttray.on("click", showMainWindow);\n'
+        '\t\t\ttray.on("double-click", showMainWindow);\n'
+        '\t\t\tif (typeof global.__uzaloRebindTrayBadge === "function") {\n'
+        "\t\t\t\tglobal.__uzaloRebindTrayBadge(tray);\n"
+        "\t\t\t}\n"
+        "\t\t\tupdateTrayVisibilityMenu();\n"
+        '\t\t\tif (reason && reason !== "init") {\n'
+        "\t\t\t\tconsole.log(`[uzalo-tray] recreated tray (${reason})`);\n"
+        "\t\t\t}\n"
+        "\t\t\treturn true;\n"
+        "\t\t} catch (e) {\n"
+        '\t\t\tconsole.error("Tray init failed:", e);\n'
+        "\t\t\ttray = null;\n"
+        "\t\t\treturn false;\n"
+        "\t\t}\n"
+        "\t}\n"
+        '\tcreateOrRebuildTray("init");',
     ),
     (
         "\tupdateTrayVisibilityMenu();\n\tzcall.start(",
@@ -94,8 +139,10 @@ _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t\tapp,\n"
         "\t\t\tipcMain,\n"
         "\t\t\tBrowserWindow,\n"
+        "\t\t\tpowerMonitor,\n"
         '\t\t\tNotification: require("electron").Notification,\n'
         "\t\t\tonTrayMenuChanged: updateTrayVisibilityMenu,\n"
+        "\t\t\trebuildTray: createOrRebuildTray,\n"
         "\t\t\tshowMainWindow\n"
         "\t\t});\n"
         "\t}\n"
@@ -173,6 +220,23 @@ _TRAY_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
         '\tif (typeof _tray.setToolTip === "function") {\n'
         '\t\t_tray.setToolTip(count > 0 ? `UZalo (${count} chưa đọc)` : "UZalo");\n'
         "\t}",
+    ),
+    (
+        "module.exports = { register };",
+        "function rebindTray(nextTray) {\n"
+        "\t_tray = nextTray || null;\n"
+        "\tif (!_tray || _tray.isDestroyed()) return;\n"
+        "\tif (_lastCount > 0 && _baseBuffer && _nativeImage) {\n"
+        "\t\t_tray.setImage(_nativeImage.createFromBuffer(renderTrayBadge(_baseBuffer, _lastCount)));\n"
+        "\t} else if (_iconPath) {\n"
+        "\t\t_tray.setImage(_iconPath);\n"
+        "\t}\n"
+        '\tif (typeof _tray.setToolTip === "function") {\n'
+        '\t\t_tray.setToolTip(_lastCount > 0 ? `UZalo (${_lastCount} chưa đọc)` : "UZalo");\n'
+        "\t}\n"
+        "}\n"
+        "global.__uzaloRebindTrayBadge = rebindTray;\n"
+        "module.exports = { register, rebindTray };",
     ),
 )
 

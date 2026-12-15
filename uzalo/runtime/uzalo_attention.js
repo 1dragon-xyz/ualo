@@ -169,6 +169,108 @@ function defaultSoundExecutor(file, args, opts, cb) {
 	return execFile(file, args, opts, cb);
 }
 
+function parseRegisteredStatusNotifierItems(rawOutput) {
+	const text = String(rawOutput || "");
+	const items = [];
+	const seen = new Set();
+	const re = /'([^']+)'/g;
+	let match;
+	while ((match = re.exec(text)) !== null) {
+		const raw = match[1].trim();
+		if (!raw || seen.has(raw)) continue;
+		seen.add(raw);
+		const busName = raw.split("@")[0].split("/")[0].trim();
+		if (!busName) continue;
+		items.push({ raw, busName });
+	}
+	return items;
+}
+
+function checkProcessTrayRegistered(
+	{ pid = process.pid, execFileFn = execFile, platform = process.platform } = {},
+	callback
+) {
+	if (typeof callback !== "function") return;
+	if (platform !== "linux") {
+		callback({ watcherAvailable: true, registered: true });
+		return;
+	}
+
+	execFileFn(
+		"gdbus",
+		[
+			"call",
+			"--session",
+			"--dest",
+			"org.kde.StatusNotifierWatcher",
+			"--object-path",
+			"/StatusNotifierWatcher",
+			"--method",
+			"org.freedesktop.DBus.Properties.Get",
+			"org.kde.StatusNotifierWatcher",
+			"RegisteredStatusNotifierItems"
+		],
+		{ timeout: 2000 },
+		(err, stdout) => {
+			if (err) {
+				callback({ watcherAvailable: false, registered: false });
+				return;
+			}
+			const items = parseRegisteredStatusNotifierItems(stdout);
+			const wellKnownPrefix = `org.freedesktop.StatusNotifierItem-${pid}-`;
+			if (
+				items.some(
+					(it) => it.raw.startsWith(wellKnownPrefix) || it.busName.startsWith(wellKnownPrefix)
+				)
+			) {
+				callback({ watcherAvailable: true, registered: true });
+				return;
+			}
+
+			const busNames = Array.from(
+				new Set(items.map((it) => it.busName).filter(Boolean))
+			).slice(0, 25);
+			if (busNames.length === 0) {
+				callback({ watcherAvailable: true, registered: false });
+				return;
+			}
+
+			const targetPid = Number(pid);
+			const probeNext = (idx) => {
+				if (idx >= busNames.length) {
+					callback({ watcherAvailable: true, registered: false });
+					return;
+				}
+				execFileFn(
+					"gdbus",
+					[
+						"call",
+						"--session",
+						"--dest",
+						"org.freedesktop.DBus",
+						"--object-path",
+						"/org/freedesktop/DBus",
+						"--method",
+						"org.freedesktop.DBus.GetConnectionUnixProcessID",
+						busNames[idx]
+					],
+					{ timeout: 1500 },
+					(pidErr, pidOut) => {
+						const match = !pidErr && /uint32\s+(\d+)/.exec(String(pidOut || ""));
+						if (match && Number(match[1]) === targetPid) {
+							callback({ watcherAvailable: true, registered: true });
+							return;
+						}
+						probeNext(idx + 1);
+					}
+				);
+			};
+
+			probeNext(0);
+		}
+	);
+}
+
 function createAttentionController(options = {}) {
 	const homeDir = options.homeDir || os.homedir();
 	const settingsPath = options.settingsPath || path.join(homeDir, ".config", "uzalo", "settings.json");
@@ -176,6 +278,9 @@ function createAttentionController(options = {}) {
 	const nowFn = typeof options.nowFn === "function" ? options.nowFn : () => Date.now() / 1000;
 	const execFileFn = typeof options.execFileFn === "function" ? options.execFileFn : defaultSoundExecutor;
 	const spawnFn = typeof options.spawnFn === "function" ? options.spawnFn : spawn;
+	const platform = options.platform || process.platform;
+	const targetPid = options.pid || process.pid;
+	const powerUnlockDelayMs = clampInt(options.powerUnlockDelayMs, 1500, 0, 10000);
 
 	let cachedSettingsMtime = -1;
 	let cachedSettings = {
@@ -766,10 +871,68 @@ function createAttentionController(options = {}) {
 		win.webContents.on("dom-ready", injectIfMain);
 	}
 
-	function register({ app, ipcMain, BrowserWindow, Notification, onTrayMenuChanged } = {}) {
+	function register({ app, ipcMain, BrowserWindow, powerMonitor, Notification, onTrayMenuChanged, rebuildTray } = {}) {
 		global.__uzaloAttention = api;
 		let lastDigestCheckKey = "";
 		let lastMenuSig = "";
+		let trayCheckInFlight = false;
+		let lastRebuildAt = 0;
+		let consecutiveFailedRebuilds = 0;
+		let trayCheckTick = 0;
+		let pendingUnlockTimer = null;
+		const REBUILD_COOLDOWN_MS = 30000;
+		const BACKOFF_COOLDOWN_MS = 300000;
+
+		function verifyAndHealTray(reason, forceRebuild = false) {
+			if (platform !== "linux" || typeof rebuildTray !== "function") return;
+			if (trayCheckInFlight) return;
+			const cooldown = consecutiveFailedRebuilds >= 5 ? BACKOFF_COOLDOWN_MS : REBUILD_COOLDOWN_MS;
+			const nowMs = nowFn() * 1000;
+			if (!forceRebuild && lastRebuildAt > 0 && nowMs - lastRebuildAt < cooldown) {
+				return;
+			}
+			trayCheckInFlight = true;
+			checkProcessTrayRegistered(
+				{ pid: targetPid, execFileFn, platform },
+				({ watcherAvailable, registered }) => {
+					trayCheckInFlight = false;
+					if (!watcherAvailable) return;
+					if (registered && !forceRebuild) {
+						consecutiveFailedRebuilds = 0;
+						return;
+					}
+					const curMs = nowFn() * 1000;
+					if (!forceRebuild && lastRebuildAt > 0 && curMs - lastRebuildAt < cooldown) {
+						return;
+					}
+					lastRebuildAt = curMs;
+					let ok = false;
+					try {
+						ok = Boolean(rebuildTray(reason));
+					} catch (_) {
+						ok = false;
+					}
+					if (ok) {
+						consecutiveFailedRebuilds += 1;
+					}
+				}
+			);
+		}
+
+		function schedulePowerRecovery(reason) {
+			if (platform !== "linux" || typeof rebuildTray !== "function") return;
+			if (pendingUnlockTimer) {
+				clearTimeout(pendingUnlockTimer);
+				pendingUnlockTimer = null;
+			}
+			pendingUnlockTimer = setTimeout(() => {
+				pendingUnlockTimer = null;
+				verifyAndHealTray(reason, true);
+			}, powerUnlockDelayMs);
+			if (pendingUnlockTimer && typeof pendingUnlockTimer.unref === "function") {
+				pendingUnlockTimer.unref();
+			}
+		}
 
 		if (ipcMain && typeof ipcMain.on === "function") {
 			ipcMain.on("uzalo-attention:v1-notify", (event, payload) => {
@@ -797,6 +960,10 @@ function createAttentionController(options = {}) {
 				attachRendererGuard(win);
 			}
 		}
+		if (powerMonitor && typeof powerMonitor.on === "function") {
+			powerMonitor.on("unlock-screen", () => schedulePowerRecovery("unlock-screen"));
+			powerMonitor.on("resume", () => schedulePowerRecovery("resume"));
+		}
 
 		const timer = setInterval(() => {
 			try {
@@ -806,6 +973,10 @@ function createAttentionController(options = {}) {
 				if (sig !== lastMenuSig) {
 					lastMenuSig = sig;
 					if (typeof onTrayMenuChanged === "function") onTrayMenuChanged();
+				}
+				trayCheckTick += 1;
+				if (trayCheckTick % 4 === 0) {
+					verifyAndHealTray("dbus-missing", false);
 				}
 				const nowDate = new Date();
 				const minuteKey = `${nowDate.getFullYear()}-${nowDate.getMonth()}-${nowDate.getDate()} ${nowDate.getHours()}:${nowDate.getMinutes()}`;
@@ -860,5 +1031,7 @@ module.exports = {
 	parseCheckinTimes,
 	sanitizeAttention,
 	nextCheckinEpoch,
+	parseRegisteredStatusNotifierItems,
+	checkProcessTrayRegistered,
 	createAttentionController
 };
