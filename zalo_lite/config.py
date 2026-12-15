@@ -26,6 +26,16 @@ CONFIG_DIR = Path.home() / ".config" / "zalo-lite"
 DATA_DIR = Path.home() / ".local" / "share" / "zalo-lite"
 CACHE_DIR = Path.home() / ".cache" / "zalo-lite"
 
+DESKTOP_DIR = DATA_DIR / "desktop"
+DESKTOP_APPIMAGE_PATH = DESKTOP_DIR / "Zalo.AppImage"
+ZALO_DESKTOP_RELEASE_URL = (
+    "https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/"
+    "Zalo-26.12.10%2BZaDark-26.3-e4dba2b-x86_64.AppImage"
+)
+ZALO_DESKTOP_SHA256 = (
+    "2ddbd6f1496c24ce7fef37fde6c1b2bfde5c21bcf426fdec4cb4c63f29d0c79e"
+)
+
 _UNREAD_TITLE_RE = re.compile(r"\((\d+)\+?\)")
 
 
@@ -175,6 +185,12 @@ def is_allowed_zalo_host(uri: str) -> bool:
 
     hostname = (parsed.hostname or "").lower().rstrip(".")
     if not hostname:
+        return False
+
+    norm_path = (parsed.path or "").rstrip("/").lower()
+    if hostname in ("zalo.me", "www.zalo.me") and (
+        norm_path in ("/pc", "/download") or norm_path.startswith("/download/")
+    ):
         return False
 
     return any(

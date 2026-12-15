@@ -1,16 +1,19 @@
 # Zalo Lite cho Ubuntu
 
-Ứng dụng desktop tối giản (lightweight) chạy **Zalo chính chủ** (`https://chat.zalo.me`) trên Ubuntu bằng **GTK 3 + WebKit2GTK 4.1**, tích hợp khay hệ thống (System Tray), thông báo native, gõ tiếng Việt (`fcitx5`), và dán ảnh chụp màn hình (`Ctrl+V`).
+Ứng dụng Zalo tối giản cho Ubuntu hỗ trợ **2 chế độ linh hoạt**, giúp bạn nhắn tin, nhận thông báo, chụp/dán ảnh và **gọi thoại / gọi video ngay trên Linux** mà không cần bật máy ảo Windows.
 
-## Điểm nổi bật
-- **An toàn tài khoản (0% rủi ro khóa nick):** Sử dụng trực tiếp nền tảng web chính chủ `chat.zalo.me`, không dùng API giả lập không chính thức (`zca-js`).
-- **Gọn nhẹ trên Ubuntu (~560 MB PSS thực tế):** Tận dụng WebKit2GTK có sẵn trên Ubuntu thay vì Electron hoặc máy ảo Windows nhiều GB RAM.
-- **Thu gọn vào System Tray:** Bấm nút `X` hoặc `Ctrl+W` sẽ thu nhỏ xuống khay hệ thống để tiếp tục nhận tin nhắn; chấm đỏ và số tin chưa đọc hiển thị ngay trên icon tray.
-- **Chế độ Focus (`Ctrl+Shift+M`):** Ẩn thanh công cụ xanh ngoài cùng bên trái để tối đa không gian chat khi chia đôi màn hình.
-- **Dán ảnh chụp màn hình (`Ctrl+V`):** Hỗ trợ dán trực tiếp ảnh PNG từ clipboard (PrintScreen / GNOME Screenshot) vào khung chat.
-- **Chế độ Chrome dự phòng (`zalo-lite --chrome`):** Mở bằng Google Chrome `--app` profile riêng cho các phiên gọi video hoặc chia sẻ màn hình nặng.
+## Hai chế độ hoạt động
+1. **Chế độ Desktop Gọi Điện (Mặc định — `zalo-lite` hoặc `zalo-lite --desktop`):**
+   - Dùng engine `VN-Linux-Family/zalo-for-linux` (`v26.12.10 + ZaDark`) chạy trực tiếp trên **PipeWire / PulseAudio + Opus** (không dùng Wine).
+   - Hỗ trợ đầy đủ: **Gọi thoại, Gọi video, bấm "Gọi lại" từ cuộc gọi nhỡ, đổ chuông cuộc gọi đến, chia sẻ màn hình, chế độ tối ZaDark, E2EE, khay hệ thống (`--hidden`), chụp màn hình Wayland (`zcap`) và gõ tiếng Việt `fcitx5`**.
+2. **Chế độ Web Siêu Nhẹ (`zalo-lite --web`):**
+   - Bọc `chat.zalo.me` bằng **GTK 3 + WebKit2GTK 4.1**, cực nhẹ để chat và làm việc nhanh.
+   - Đã chặn các trang `zalo.me/pc` chiếm khung chat và thêm nút **`📞 Gọi điện`** để chuyển nhanh sang chế độ Desktop khi cần gọi.
+3. **Chế độ Chrome dự phòng (`zalo-lite --chrome`):** Mở Google Chrome `--app` profile riêng biệt.
 
-## Phím tắt nhanh
+*(Lưu ý: Zalo cho phép đăng nhập song song 1 PC + 1 Web + 1 Điện thoại nên hai chế độ không đá nhau.)*
+
+## Phím tắt nhanh (Chế độ Web Siêu Nhẹ)
 | Phím tắt | Chức năng |
 | :--- | :--- |
 | `Ctrl+Shift+M` | Bật / tắt chế độ **Focus** (ẩn thanh tab trái) |
@@ -24,7 +27,8 @@
 ## Cài đặt & Khởi chạy
 ```bash
 ./install.sh
-zalo-lite          # Khởi chạy ứng dụng native
-zalo-lite --chrome # Chế độ Google Chrome --app dự phòng
-zalo-lite --quit   # Thoát ứng dụng đang chạy nền
+zalo-lite            # Chế độ mặc định (hỗ trợ Gọi Thoại / Video)
+zalo-lite --web      # Chế độ Web Siêu Nhẹ (Chỉ Chat)
+zalo-lite --chrome   # Chế độ Google Chrome --app dự phòng
+zalo-lite --quit     # Thoát ứng dụng đang chạy nền
 ```

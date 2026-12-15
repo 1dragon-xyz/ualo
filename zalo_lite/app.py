@@ -16,6 +16,7 @@ from zalo_lite.config import (
     APP_NAME,
     CACHE_DIR,
     DATA_DIR,
+    DESKTOP_APPIMAGE_PATH,
     PRG_NAME,
     ZALO_URL,
     SettingsStore,
@@ -36,6 +37,50 @@ def _configure_env_before_webkit(self_test: bool = False) -> None:
     elif os.environ.get("ZALO_LITE_ENABLE_DMABUF") != "1":
         # Avoid NVIDIA + Wayland EGL/DMABUF context failures while keeping compositing active
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+
+
+def _spawn_detached(cmd: list[str]) -> None:
+    """Spawn a GUI process isolated via systemd-run --user so it survives parent exit."""
+    systemd_run = shutil.which("systemd-run")
+    launch_cmd = (
+        [systemd_run, "--user", "--no-block", "--collect", *cmd]
+        if systemd_run
+        else cmd
+    )
+    subprocess.Popen(
+        launch_cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def _launch_desktop_mode(
+    minimized: bool = False,
+    detach: bool = False,
+    extra_args: list[str] | None = None,
+) -> int:
+    """Launch the call-enabled Zalo Desktop Linux AppImage engine."""
+    if not DESKTOP_APPIMAGE_PATH.is_file() or not os.access(
+        DESKTOP_APPIMAGE_PATH, os.X_OK
+    ):
+        print(
+            "Không tìm thấy bộ gọi điện Zalo Desktop. Hãy chạy ./install.sh trong thư mục zalo-lite để tải về.",
+            file=sys.stderr,
+        )
+        return 1
+
+    cmd = [str(DESKTOP_APPIMAGE_PATH), "--no-sandbox"]
+    if minimized:
+        cmd.append("--hidden")
+    if extra_args:
+        cmd.extend(extra_args)
+
+    if detach:
+        _spawn_detached(cmd)
+        return 0
+    os.execvp(cmd[0], cmd)
+    return 0
 
 
 def _launch_chrome_mode(detach: bool = False) -> int:
@@ -70,30 +115,45 @@ def _launch_chrome_mode(detach: bool = False) -> int:
         "--no-default-browser-check",
     ]
     if detach:
-        subprocess.Popen(
-            cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        _spawn_detached(cmd)
         return 0
     os.execvp(chrome_bin, cmd)
     return 0
 
 
 def _quit_running_instance() -> int:
-    """Ask a running com.zalolite.App instance over D-Bus to quit cleanly."""
-    import gi
+    """Ask running Zalo Lite Web (D-Bus) and Desktop AppImage instances to quit cleanly."""
+    try:
+        import gi
 
-    gi.require_version("Gio", "2.0")
-    from gi.repository import Gio
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio
 
-    app = Gio.Application(
-        application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE
+        app = Gio.Application(
+            application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE
+        )
+        app.register(None)
+        if app.get_is_remote():
+            app.activate_action("quit", None)
+    except Exception:
+        pass
+
+    uid = str(os.getuid())
+    subprocess.run(
+        ["pkill", "-TERM", "-u", uid, "-f", str(DESKTOP_APPIMAGE_PATH)],
+        check=False,
     )
-    app.register(None)
-    if app.get_is_remote():
-        app.activate_action("quit", None)
+    subprocess.run(
+        [
+            "pkill",
+            "-TERM",
+            "-u",
+            uid,
+            "-f",
+            "net.vietnamlinuxfamily.zalo_for_linux|/zalo --no-sandbox",
+        ],
+        check=False,
+    )
     return 0
 
 
@@ -204,6 +264,14 @@ def _run_self_test() -> int:
     Gtk.main()
 
     win.destroy()
+    desktop_engine_installed = DESKTOP_APPIMAGE_PATH.is_file() and os.access(
+        DESKTOP_APPIMAGE_PATH, os.X_OK
+    )
+    if DESKTOP_APPIMAGE_PATH.exists():
+        assert desktop_engine_installed, (
+            f"Desktop engine is not executable: {DESKTOP_APPIMAGE_PATH}"
+        )
+
     if not result["ok"]:
         print(
             f"SELF_TEST_FAIL: title={result['title']!r} error={result['error']!r}",
@@ -211,7 +279,9 @@ def _run_self_test() -> int:
         )
         return 1
 
-    print(f"SELF_TEST_OK title={result['title']!r}")
+    print(
+        f"SELF_TEST_OK title={result['title']!r} desktop_engine_installed={desktop_engine_installed}"
+    )
     return 0
 
 
@@ -253,6 +323,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._force_quitting = False
             self._syncing_controls = False
             self._tray_hint_shown = False
+            self._call_prompt_open = False
             self._unread_count = 0
 
             self.settings_store: SettingsStore
@@ -336,6 +407,13 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             )
             self.dark_btn.connect("toggled", self._on_dark_btn_toggled)
             self.header.pack_start(self.dark_btn)
+
+            call_btn = Gtk.Button(label="📞 Gọi điện")
+            call_btn.set_tooltip_text(
+                "Chuyển sang chế độ Zalo Desktop để Gọi Thoại / Gọi Video"
+            )
+            call_btn.connect("clicked", lambda *_: self._switch_to_desktop_call_mode())
+            self.header.pack_start(call_btn)
 
             reload_btn = Gtk.Button.new_from_icon_name(
                 "view-refresh-symbolic", Gtk.IconSize.BUTTON
@@ -450,8 +528,14 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             dl_item.connect("activate", lambda *_: self._open_downloads_dir())
             menu.append(dl_item)
 
+            desktop_item = Gtk.MenuItem(label="Mở bản Gọi Điện & Video (Desktop)")
+            desktop_item.connect(
+                "activate", lambda *_: self._switch_to_desktop_call_mode()
+            )
+            menu.append(desktop_item)
+
             chrome_item = Gtk.MenuItem(
-                label="Chế độ Chrome (Gọi Video / Share màn)"
+                label="Chế độ Chrome (Web Backup)"
             )
             chrome_item.connect("activate", lambda *_: _launch_chrome_mode(detach=True))
             menu.append(chrome_item)
@@ -609,6 +693,46 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     self.indicator.set_icon_full(PRG_NAME, APP_NAME)
                     self.indicator.set_label("", "")
 
+        def _switch_to_desktop_call_mode(
+            self, extra_args: list[str] | None = None
+        ) -> None:
+            if DESKTOP_APPIMAGE_PATH.is_file() and os.access(
+                DESKTOP_APPIMAGE_PATH, os.X_OK
+            ):
+                _launch_desktop_mode(detach=True, extra_args=extra_args)
+                self._send_notification(
+                    APP_NAME, "Đang mở Zalo Lite (Chế độ Gọi Điện & Video)..."
+                )
+            else:
+                dialog = Gtk.MessageDialog(
+                    transient_for=self.window,
+                    flags=Gtk.DialogFlags.MODAL,
+                    message_type=Gtk.MessageType.INFO,
+                    buttons=Gtk.ButtonsType.OK,
+                    text="Chưa cài đặt bộ gọi điện Zalo Desktop. Hãy chạy ./install.sh trong thư mục zalo-lite.",
+                )
+                dialog.run()
+                dialog.destroy()
+
+        def _prompt_switch_to_desktop_call(self) -> None:
+            if self._call_prompt_open:
+                return
+            self._call_prompt_open = True
+            try:
+                dialog = Gtk.MessageDialog(
+                    transient_for=self.window,
+                    flags=Gtk.DialogFlags.MODAL,
+                    message_type=Gtk.MessageType.QUESTION,
+                    buttons=Gtk.ButtonsType.YES_NO,
+                    text="Zalo Web bị VNG khóa tính năng gọi điện. Bạn có muốn mở ngay bản Zalo Lite Desktop (hỗ trợ Gọi Thoại, Gọi Video & Gọi lại) không?",
+                )
+                response = dialog.run()
+                dialog.destroy()
+                if response == Gtk.ResponseType.YES:
+                    self._switch_to_desktop_call_mode()
+            finally:
+                self._call_prompt_open = False
+
         def _on_script_message(self, _ucm: object, js_result: object) -> None:
             try:
                 val = (
@@ -628,6 +752,8 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                         str(data.get("title") or "Zalo"),
                         str(data.get("body") or ""),
                     )
+            elif msg_type == "call_requested":
+                GLib.idle_add(lambda: (self._prompt_switch_to_desktop_call(), False)[1])
 
         def _on_title_notify(self, wv: WebKit2.WebView, _pspec: object) -> None:
             self._update_unread_state(wv.get_title() or "")
@@ -648,6 +774,10 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 nav_action = decision.get_navigation_action()
                 req = nav_action.get_request() if nav_action else decision.get_request()
                 uri = req.get_uri() if req else ""
+                if uri.lower().startswith("zalo://"):
+                    decision.ignore()
+                    self._switch_to_desktop_call_mode(extra_args=[uri])
+                    return True
                 if not is_allowed_zalo_host(uri):
                     decision.ignore()
                     self._open_external(uri)
@@ -658,6 +788,10 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 nav_action = decision.get_navigation_action()
                 req = nav_action.get_request() if nav_action else decision.get_request()
                 uri = req.get_uri() if req else ""
+                if uri.lower().startswith("zalo://"):
+                    decision.ignore()
+                    self._switch_to_desktop_call_mode(extra_args=[uri])
+                    return True
                 if (
                     nav_action is not None
                     and nav_action.is_user_gesture()
@@ -680,7 +814,9 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
         ) -> None:
             req = navigation_action.get_request() if navigation_action else None
             uri = req.get_uri() if req else ""
-            if uri and not is_allowed_zalo_host(uri):
+            if uri.lower().startswith("zalo://"):
+                self._switch_to_desktop_call_mode(extra_args=[uri])
+            elif uri and not is_allowed_zalo_host(uri):
                 self._open_external(uri)
             elif uri and is_allowed_zalo_host(uri) and uri != "about:blank":
                 self.webview.load_uri(uri)
@@ -844,12 +980,22 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point for Zalo Lite."""
     parser = argparse.ArgumentParser(
         prog=PRG_NAME,
-        description="Zalo Lite — minimalist native Ubuntu desktop client for chat.zalo.me",
+        description="Zalo Lite — minimalist native Ubuntu desktop client for Zalo",
+    )
+    parser.add_argument(
+        "--desktop",
+        action="store_true",
+        help="Launch full Voice/Video Call Desktop engine (default)",
+    )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Launch ultra-light WebKit2GTK chat-only mode",
     )
     parser.add_argument(
         "--chrome",
         action="store_true",
-        help="Launch isolated Google Chrome --app mode (recommended for heavy video calls)",
+        help="Launch isolated Google Chrome --app mode",
     )
     parser.add_argument(
         "--minimized",
@@ -859,12 +1005,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--quit",
         action="store_true",
-        help="Quit a running Zalo Lite background instance cleanly",
+        help="Quit running Zalo Lite instances cleanly",
     )
     parser.add_argument(
         "--self-test",
         action="store_true",
         help="Run offscreen WebKit2GTK + tray + settings verification and exit",
+    )
+    parser.add_argument(
+        "uri",
+        nargs="?",
+        default=None,
+        help="Optional zalo:// protocol URI to handle",
     )
     args = parser.parse_args(argv)
 
@@ -874,6 +1026,14 @@ def main(argv: list[str] | None = None) -> int:
         return _quit_running_instance()
     if args.self_test:
         return _run_self_test()
+    if args.web:
+        return _build_and_run_app(start_minimized=args.minimized)
+
+    extra = [args.uri] if args.uri else None
+    if args.desktop or DESKTOP_APPIMAGE_PATH.is_file():
+        return _launch_desktop_mode(
+            minimized=args.minimized, detach=False, extra_args=extra
+        )
     return _build_and_run_app(start_minimized=args.minimized)
 
 

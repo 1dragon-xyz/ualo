@@ -150,6 +150,44 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
   }}
   window.setInterval(emitTitleIfChanged, 2000);
 
+  // Detect Zalo Web "Hãy tải Zalo PC" call upsell modal and notify host to launch Desktop call engine
+  var lastCallPromptAt = 0;
+  function maybeReportCallUpsell(node) {{
+    if (!node || node.nodeType !== 1) return;
+    var now = Date.now();
+    if (now - lastCallPromptAt < 1500) return;
+    var target = node.matches && node.matches('.zl-modal, [role="dialog"], [class*="modal"], [class*="popup"]')
+      ? node
+      : (node.querySelector ? node.querySelector('.zl-modal, [role="dialog"], [class*="modal"], [class*="popup"]') : null);
+    var text = ((target || node).innerText || "").toLowerCase();
+    if (!text || text.length > 900) return;
+    var mentionsPc = text.indexOf("tải zalo pc") !== -1 || text.indexOf("download zalo pc") !== -1 || text.indexOf("use zalo pc") !== -1;
+    var mentionsCall = text.indexOf("video call") !== -1 || text.indexOf("trò chuyện video") !== -1 || text.indexOf("gọi") !== -1 || text.indexOf("call") !== -1;
+    if (mentionsPc && mentionsCall) {{
+      lastCallPromptAt = now;
+      postToHost({{ type: "call_requested" }});
+    }}
+  }}
+
+  function attachCallModalObserver() {{
+    if (!document.body || typeof MutationObserver !== "function") return;
+    var modalObs = new MutationObserver(function (mutations) {{
+      for (var i = 0; i < mutations.length; i++) {{
+        var added = mutations[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {{
+          maybeReportCallUpsell(added[j]);
+        }}
+      }}
+    }});
+    modalObs.observe(document.body, {{ childList: true, subtree: true }});
+  }}
+
+  if (document.readyState === "loading") {{
+    document.addEventListener("DOMContentLoaded", attachCallModalObserver, {{ once: true }});
+  }} else {{
+    attachCallModalObserver();
+  }}
+
   // Paste PNG screenshot directly into active chat input
   window.__zaloLitePastePngBase64 = function (b64) {{
     try {{
