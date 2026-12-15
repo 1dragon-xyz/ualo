@@ -4,7 +4,7 @@
 
 ## Điểm nổi bật
 - **An toàn tài khoản (0% rủi ro khóa nick):** Sử dụng trực tiếp nền tảng web chính chủ `chat.zalo.me`, không dùng API giả lập không chính thức (`zca-js`).
-- **Siêu nhẹ (~150 MB RAM):** Tận dụng WebKit2GTK có sẵn trên Ubuntu thay vì Electron hoặc máy ảo Windows.
+- **Gọn nhẹ trên Ubuntu (~560 MB PSS thực tế):** Tận dụng WebKit2GTK có sẵn trên Ubuntu thay vì Electron hoặc máy ảo Windows nhiều GB RAM.
 - **Thu gọn vào System Tray:** Bấm nút `X` hoặc `Ctrl+W` sẽ thu nhỏ xuống khay hệ thống để tiếp tục nhận tin nhắn; chấm đỏ và số tin chưa đọc hiển thị ngay trên icon tray.
 - **Chế độ Focus (`Ctrl+Shift+M`):** Ẩn thanh công cụ xanh ngoài cùng bên trái để tối đa không gian chat khi chia đôi màn hình.
 - **Dán ảnh chụp màn hình (`Ctrl+V`):** Hỗ trợ dán trực tiếp ảnh PNG từ clipboard (PrintScreen / GNOME Screenshot) vào khung chat.
