@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import stat
 import struct
 import tempfile
@@ -14,6 +16,7 @@ from uzalo.assets import (
     apply_desktop_brand_icons,
     ensure_icons,
 )
+from uzalo.desktop_patches import patch_asar_files, patch_zcall_call_js
 from uzalo.config import (
     APP_NAME,
     PRG_NAME,
@@ -162,6 +165,152 @@ class CoreHelpersTest(unittest.TestCase):
                 self.assertEqual(bit_depth, 8)
                 self.assertIn(color_type, (2, 6))
                 self.assertEqual(interlace, 0)
+
+    def test_patch_zcall_call_js_suppresses_ringing_banner_and_is_idempotent(
+        self,
+    ) -> None:
+        sample = (
+            'ipcRenderer.on("zcall-ui-state", (_e, s) => {\n'
+            '\tstate = s || {};\n'
+            '\tif (state.phase === "ended") {\n'
+            '\t\tpushToTalkHeld = false;\n'
+            '\t}\n'
+            '});\n'
+            'function showNetworkNotice(state) {\n'
+            '\tconst el = $("networkNotice");\n'
+            '\tclearTimeout(networkNoticeTimer);\n'
+            '\tnetworkNoticeTimer = null;\n'
+            '\tif (state === "stable") {\n'
+            '\t\tel.classList.add("hide");\n'
+            '\t\treturn;\n'
+            '\t}\n'
+            '\tif (state === "unstable") {\n'
+            '\t\tel.textContent = tr("unstableConnection");\n'
+            '\t\tel.classList.remove("hide");\n'
+            '\t\treturn;\n'
+            '\t}\n'
+            '\tif (state === "switching") {\n'
+            '\t\tel.textContent = tr("switchingConnection");\n'
+            '\t}\n'
+            '}\n'
+        )
+        patched, changed = patch_zcall_call_js(sample)
+        self.assertTrue(changed)
+        self.assertIn('netState === "stable" || state.phase !== "connected"', patched)
+        self.assertIn('showNetworkNotice("stable");\n\t\tpushToTalkHeld = false;', patched)
+
+        patched_again, changed_again = patch_zcall_call_js(patched)
+        self.assertFalse(changed_again)
+        self.assertEqual(patched_again, patched)
+
+        with self.assertRaises(ValueError):
+            patch_zcall_call_js("function broken() {}")
+
+    def test_patch_asar_files_roundtrip_and_idempotency(self) -> None:
+        call_orig = (
+            '\tif (state.phase === "ended") {\n'
+            '\t\tpushToTalkHeld = false;\n'
+            '\t}\n'
+            'function showNetworkNotice(state) {\n'
+            '\tconst el = $("networkNotice");\n'
+            '\tclearTimeout(networkNoticeTimer);\n'
+            '\tnetworkNoticeTimer = null;\n'
+            '\tif (state === "stable") {\n'
+            '\t\tel.classList.add("hide");\n'
+            '\t\treturn;\n'
+            '\t}\n'
+            '\tif (state === "unstable") {\n'
+            '\t\tel.textContent = tr("unstableConnection");\n'
+            '\t\tel.classList.remove("hide");\n'
+            '\t\treturn;\n'
+            '\t}\n'
+            '\tif (state === "switching") {}\n'
+        ).encode("utf-8")
+        sibling_bytes = b"sibling-content-unchanged"
+
+        def _entry(rel_offset: int, payload: bytes) -> dict[str, object]:
+            digest = hashlib.sha256(payload).hexdigest()
+            return {
+                "size": len(payload),
+                "offset": str(rel_offset),
+                "integrity": {
+                    "algorithm": "SHA256",
+                    "hash": digest,
+                    "blockSize": 4194304,
+                    "blocks": [digest],
+                },
+            }
+
+        header = {
+            "files": {
+                "build": {
+                    "files": {
+                        "plugins": {
+                            "files": {
+                                "zcall": {
+                                    "files": {
+                                        "ui": {
+                                            "files": {
+                                                "call.js": _entry(0, call_orig),
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "other.txt": _entry(len(call_orig), sibling_bytes),
+            }
+        }
+        header_json = json.dumps(header, separators=(",", ":")).encode("utf-8")
+        pad = b"\x00" * ((-len(header_json)) % 4)
+        padded = header_json + pad
+        pickle_size = 4 + len(padded)
+        container_size = pickle_size + 4
+        prefix = struct.pack("<IIII", 4, container_size, pickle_size, len(header_json))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            asar_path = Path(tmp) / "app.asar"
+            asar_path.write_bytes(prefix + padded + call_orig + sibling_bytes)
+
+            def _tx(raw_bytes: bytes) -> tuple[bytes, bool]:
+                updated, ch = patch_zcall_call_js(raw_bytes.decode("utf-8"))
+                return updated.encode("utf-8"), ch
+
+            changed = patch_asar_files(
+                asar_path, {"build/plugins/zcall/ui/call.js": _tx}
+            )
+            self.assertEqual(changed, ["build/plugins/zcall/ui/call.js"])
+
+            raw_out = asar_path.read_bytes()
+            flag, c_sz, p_sz, j_len = struct.unpack("<IIII", raw_out[:16])
+            self.assertEqual(flag, 4)
+            self.assertEqual(c_sz, p_sz + 4)
+            data_off = 8 + c_sz
+            out_hdr = json.loads(raw_out[16 : 16 + j_len].decode("utf-8"))
+
+            call_entry = out_hdr["files"]["build"]["files"]["plugins"]["files"][
+                "zcall"
+            ]["files"]["ui"]["files"]["call.js"]
+            call_start = data_off + int(call_entry["offset"])
+            call_payload = raw_out[call_start : call_start + call_entry["size"]]
+            self.assertIn(b'state.phase !== "connected"', call_payload)
+            expected_digest = hashlib.sha256(call_payload).hexdigest()
+            self.assertEqual(call_entry["integrity"]["hash"], expected_digest)
+            self.assertEqual(call_entry["integrity"]["blocks"], [expected_digest])
+
+            other_entry = out_hdr["files"]["other.txt"]
+            other_start = data_off + int(other_entry["offset"])
+            other_payload = raw_out[other_start : other_start + other_entry["size"]]
+            self.assertEqual(other_payload, sibling_bytes)
+
+            # Second invocation is strictly idempotent
+            changed_again = patch_asar_files(
+                asar_path, {"build/plugins/zcall/ui/call.js": _tx}
+            )
+            self.assertEqual(changed_again, [])
+            self.assertEqual(asar_path.read_bytes(), raw_out)
 
 
 if __name__ == "__main__":

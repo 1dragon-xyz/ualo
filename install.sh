@@ -86,6 +86,7 @@ if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] 
 fi
 
 PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import apply_desktop_brand_icons; updated = apply_desktop_brand_icons(); assert len(updated) >= 9, updated; print(f'Đã cập nhật {len(updated)} icon UZalo cho khay hệ thống & cửa sổ Desktop.')"
+PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.desktop_patches import apply_desktop_runtime_patches; patched = apply_desktop_runtime_patches(); print('Đã vá cảnh báo kết nối giả khi đổ chuông (zcall).' if patched else 'Bản vá cảnh báo kết nối giả khi đổ chuông (zcall) đã sẵn sàng.')"
 
 # Install executable symlink
 ln -sfn "$ROOT_DIR/bin/uzalo" "$BIN_DIR/uzalo"
