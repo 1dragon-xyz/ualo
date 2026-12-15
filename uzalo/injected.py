@@ -23,17 +23,17 @@ body {
   -webkit-font-smoothing: antialiased !important;
 }
 
-/* Lite cleanup: hide non-essential PC download upsells while keeping QR login untouched */
-html.zalo-lite-clean .zl-banner-download,
-html.zalo-lite-clean [class*="banner-download"],
-html.zalo-lite-clean [class*="pc-banner"] {
+/* Clean mode: hide non-essential PC download upsells while keeping QR login untouched */
+html.uzalo-clean .zl-banner-download,
+html.uzalo-clean [class*="banner-download"],
+html.uzalo-clean [class*="pc-banner"] {
   display: none !important;
 }
 
 /* Focus Mode (Ctrl+Shift+M): hide far-left blue nav rail to maximize chat space */
-html.zalo-lite-focus #main-tab,
-html.zalo-lite-focus nav#main-tab,
-html.zalo-lite-focus [data-id="div_Main_Tab"] {
+html.uzalo-focus #main-tab,
+html.uzalo-focus nav#main-tab,
+html.uzalo-focus [data-id="div_Main_Tab"] {
   display: none !important;
 }
 """
@@ -46,12 +46,12 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
     dark_str = "true" if dark_mode else "false"
     return f"""
 (function () {{
-  if (window.__zaloLiteInitialized) return;
-  window.__zaloLiteInitialized = true;
+  if (window.__uzaloInitialized) return;
+  window.__uzaloInitialized = true;
 
   function postToHost(payload) {{
     try {{
-      var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zaloLite;
+      var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.uzalo;
       if (h && typeof h.postMessage === "function") {{
         h.postMessage(JSON.stringify(payload));
       }}
@@ -74,16 +74,16 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
 
   // Apply initial preferences before page scripts initialize
   syncThemeStorage({dark_str});
-  document.documentElement.classList.toggle("zalo-lite-clean", {lite_str});
-  document.documentElement.classList.toggle("zalo-lite-focus", {focus_str});
+  document.documentElement.classList.toggle("uzalo-clean", {lite_str});
+  document.documentElement.classList.toggle("uzalo-focus", {focus_str});
 
-  window.__zaloLiteApplyState = function (opts) {{
+  window.__uzaloApplyState = function (opts) {{
     opts = opts || {{}};
     if ("liteMode" in opts) {{
-      document.documentElement.classList.toggle("zalo-lite-clean", !!opts.liteMode);
+      document.documentElement.classList.toggle("uzalo-clean", !!opts.liteMode);
     }}
     if ("focusMode" in opts) {{
-      document.documentElement.classList.toggle("zalo-lite-focus", !!opts.focusMode);
+      document.documentElement.classList.toggle("uzalo-focus", !!opts.focusMode);
     }}
     if ("darkMode" in opts) {{
       try {{
@@ -99,7 +99,7 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
     var WrappedNotification = function (title, options) {{
       postToHost({{
         type: "notify",
-        title: String(title || "Zalo"),
+        title: String(title || "UZalo"),
         body: options && options.body ? String(options.body) : ""
       }});
       try {{
@@ -189,7 +189,7 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
   }}
 
   // Paste PNG screenshot directly into active chat input
-  window.__zaloLitePastePngBase64 = function (b64) {{
+  window.__uzaloPastePngBase64 = function (b64) {{
     try {{
       var bin = window.atob(b64);
       var bytes = new Uint8Array(bin.length);

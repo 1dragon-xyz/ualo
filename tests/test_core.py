@@ -1,4 +1,4 @@
-"""Unit tests for Zalo Lite pure helpers, security checks, settings, and icon generation."""
+"""Unit tests for UZalo pure helpers, security checks, settings, and icon generation."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zalo_lite.assets import ensure_icons
-from zalo_lite.config import (
+from uzalo.assets import ICON_SVG, ensure_icons
+from uzalo.config import (
+    APP_NAME,
+    PRG_NAME,
     SettingsStore,
     is_allowed_zalo_host,
     is_safe_external_url,
@@ -18,6 +20,10 @@ from zalo_lite.config import (
 
 
 class CoreHelpersTest(unittest.TestCase):
+    def test_brand_constants(self) -> None:
+        self.assertEqual(APP_NAME, "UZalo")
+        self.assertEqual(PRG_NAME, "uzalo")
+
     def test_allowed_zalo_hosts(self) -> None:
         allowed = [
             "https://chat.zalo.me/",
@@ -74,7 +80,7 @@ class CoreHelpersTest(unittest.TestCase):
                 resolve_unique_download_path(dl_dir, "...secret"), dl_dir / "secret"
             )
             self.assertEqual(
-                resolve_unique_download_path(dl_dir, ""), dl_dir / "zalo-download"
+                resolve_unique_download_path(dl_dir, ""), dl_dir / "uzalo-download"
             )
 
             # Collision numbering
@@ -117,9 +123,15 @@ class CoreHelpersTest(unittest.TestCase):
             self.assertTrue(recovered.settings.lite_mode)
             self.assertTrue(recovered.settings.dark_mode)
 
-    def test_ensure_icons_outputs_valid_png(self) -> None:
+    def test_ensure_icons_outputs_valid_png_and_ubuntu_brand(self) -> None:
+        self.assertIn("#E95420", ICON_SVG)
+        self.assertIn("#77216F", ICON_SVG)
         with tempfile.TemporaryDirectory() as tmp:
             out = ensure_icons(Path(tmp))
+            self.assertEqual(out["svg"].name, "uzalo.svg")
+            self.assertEqual(out["png_64"].name, "uzalo.png")
+            self.assertEqual(out["png_128"].name, "uzalo-128.png")
+            self.assertEqual(out["unread_png"].name, "uzalo-unread.png")
             self.assertTrue(out["svg"].is_file())
             for key in ("png_64", "png_128", "unread_png"):
                 data = out[key].read_bytes()

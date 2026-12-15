@@ -6,19 +6,43 @@ BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
 ICON_SCALABLE_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
 ICON_128_DIR="$HOME/.local/share/icons/hicolor/128x128/apps"
-DATA_DIR="$HOME/.local/share/zalo-lite"
+CONFIG_DIR="$HOME/.config/uzalo"
+DATA_DIR="$HOME/.local/share/uzalo"
+CACHE_DIR="$HOME/.cache/uzalo"
 TRAY_ICON_DIR="$DATA_DIR/tray-icons"
 DESKTOP_DIR="$DATA_DIR/desktop"
 
 APPIMAGE_URL="https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/Zalo-26.12.10%2BZaDark-26.3-e4dba2b-x86_64.AppImage"
 EXPECTED_SHA256="2ddbd6f1496c24ce7fef37fde6c1b2bfde5c21bcf426fdec4cb4c63f29d0c79e"
 
-mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_SCALABLE_DIR" "$ICON_128_DIR" "$DESKTOP_DIR"
-chmod 700 "$DATA_DIR" "$DESKTOP_DIR"
-chmod +x "$ROOT_DIR/bin/zalo-lite"
+# Non-destructive migration from legacy zalo-lite paths without touching running AppImage descriptors
+migrate_legacy_dir() {
+  local legacy_dir="$1"
+  local target_dir="$2"
+  if [[ -d "$legacy_dir" && ! -e "$target_dir" ]]; then
+    mkdir -p "$(dirname "$target_dir")"
+    mv "$legacy_dir" "$target_dir"
+    echo "Đã chuyển dữ liệu $legacy_dir -> $target_dir"
+  fi
+}
+
+migrate_legacy_dir "$HOME/.config/zalo-lite" "$CONFIG_DIR"
+migrate_legacy_dir "$HOME/.local/share/zalo-lite" "$DATA_DIR"
+migrate_legacy_dir "$HOME/.cache/zalo-lite" "$CACHE_DIR"
+
+mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_SCALABLE_DIR" "$ICON_128_DIR" "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
+chmod 700 "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
+chmod +x "$ROOT_DIR/bin/uzalo"
+
+# Clean legacy zalo-lite tray icons, binary, launcher, and theme icons
+rm -f "$TRAY_ICON_DIR"/zalo-lite* \
+  "$BIN_DIR/zalo-lite" \
+  "$APPS_DIR/zalo-lite.desktop" \
+  "$ICON_SCALABLE_DIR/zalo-lite.svg" \
+  "$ICON_128_DIR/zalo-lite.png"
 
 # Generate SVG + PNG icons in private tray-icons folder
-PYTHONPATH="$ROOT_DIR" python3 -c "from zalo_lite.assets import ensure_all_installed_icons; ensure_all_installed_icons()"
+PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import ensure_all_installed_icons; ensure_all_installed_icons()"
 
 # Download and verify call-enabled Zalo Desktop Linux AppImage (v26.12.10 + ZaDark)
 APPIMAGE_PATH="$DESKTOP_DIR/Zalo.AppImage"
@@ -34,25 +58,25 @@ else
 fi
 
 # Install executable symlink
-ln -sfn "$ROOT_DIR/bin/zalo-lite" "$BIN_DIR/zalo-lite"
+ln -sfn "$ROOT_DIR/bin/uzalo" "$BIN_DIR/uzalo"
 
 # Install desktop theme icons
-cp -f "$TRAY_ICON_DIR/zalo-lite.svg" "$ICON_SCALABLE_DIR/zalo-lite.svg"
-cp -f "$TRAY_ICON_DIR/zalo-lite-128.png" "$ICON_128_DIR/zalo-lite.png"
+cp -f "$TRAY_ICON_DIR/uzalo.svg" "$ICON_SCALABLE_DIR/uzalo.svg"
+cp -f "$TRAY_ICON_DIR/uzalo-128.png" "$ICON_128_DIR/uzalo.png"
 
 # Install desktop launcher with Dock actions and zalo:// scheme support
-cat > "$APPS_DIR/zalo-lite.desktop" <<EOF
+cat > "$APPS_DIR/uzalo.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Zalo Lite
-GenericName=Zalo Messaging
-Comment=Ứng dụng Zalo tối giản cho Ubuntu (hỗ trợ gọi thoại, video call & chế độ web siêu nhẹ)
-Exec=$BIN_DIR/zalo-lite %U
-Icon=zalo-lite
+Name=UZalo
+GenericName=Ubuntu Messaging Client for Zalo
+Comment=UZalo — Ứng dụng nhắn tin & gọi điện Zalo tối ưu cho Ubuntu (Dual-Mode: Desktop Gọi Điện & Web Siêu Nhẹ)
+Exec=$BIN_DIR/uzalo %U
+Icon=uzalo
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
-Keywords=zalo;chat;message;call;lite;
+Keywords=uzalo;zalo;ubuntu;chat;message;call;
 MimeType=x-scheme-handler/zalo;
 StartupNotify=true
 StartupWMClass=zalo
@@ -60,21 +84,21 @@ Actions=WebLiteMode;ChromeMode;QuitApp;
 
 [Desktop Action WebLiteMode]
 Name=Chế độ Web Siêu Nhẹ (Chỉ Chat)
-Exec=$BIN_DIR/zalo-lite --web
+Exec=$BIN_DIR/uzalo --web
 
 [Desktop Action ChromeMode]
 Name=Mở bằng Chrome (Web Backup)
-Exec=$BIN_DIR/zalo-lite --chrome
+Exec=$BIN_DIR/uzalo --chrome
 
 [Desktop Action QuitApp]
-Name=Thoát hẳn Zalo Lite
-Exec=$BIN_DIR/zalo-lite --quit
+Name=Thoát hẳn UZalo
+Exec=$BIN_DIR/uzalo --quit
 EOF
 
-chmod 644 "$APPS_DIR/zalo-lite.desktop"
+chmod 644 "$APPS_DIR/uzalo.desktop"
 
 if command -v xdg-mime >/dev/null 2>&1; then
-  xdg-mime default zalo-lite.desktop x-scheme-handler/zalo || true
+  xdg-mime default uzalo.desktop x-scheme-handler/zalo || true
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -85,4 +109,4 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
-echo "Đã cài đặt Zalo Lite vào $BIN_DIR/zalo-lite và $APPS_DIR/zalo-lite.desktop"
+echo "Đã cài đặt UZalo vào $BIN_DIR/uzalo và $APPS_DIR/uzalo.desktop"

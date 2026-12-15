@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from zalo_lite.config import (
+from uzalo.config import (
     APP_ID,
     APP_NAME,
     CACHE_DIR,
@@ -34,7 +34,10 @@ def _configure_env_before_webkit(self_test: bool = False) -> None:
     if self_test:
         os.environ["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
         os.environ["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
-    elif os.environ.get("ZALO_LITE_ENABLE_DMABUF") != "1":
+    elif (
+        os.environ.get("UZALO_ENABLE_DMABUF") != "1"
+        and os.environ.get("ZALO_LITE_ENABLE_DMABUF") != "1"
+    ):
         # Avoid NVIDIA + Wayland EGL/DMABUF context failures while keeping compositing active
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
@@ -65,7 +68,7 @@ def _launch_desktop_mode(
         DESKTOP_APPIMAGE_PATH, os.X_OK
     ):
         print(
-            "Không tìm thấy bộ gọi điện Zalo Desktop. Hãy chạy ./install.sh trong thư mục zalo-lite để tải về.",
+            "Không tìm thấy bộ gọi điện UZalo Desktop. Hãy chạy ./install.sh trong thư mục uzalo để tải về.",
             file=sys.stderr,
         )
         return 1
@@ -122,19 +125,20 @@ def _launch_chrome_mode(detach: bool = False) -> int:
 
 
 def _quit_running_instance() -> int:
-    """Ask running Zalo Lite Web (D-Bus) and Desktop AppImage instances to quit cleanly."""
+    """Ask running UZalo Web (D-Bus) and Desktop AppImage instances to quit cleanly."""
     try:
         import gi
 
         gi.require_version("Gio", "2.0")
         from gi.repository import Gio
 
-        app = Gio.Application(
-            application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE
-        )
-        app.register(None)
-        if app.get_is_remote():
-            app.activate_action("quit", None)
+        for app_id in (APP_ID, "com.zalolite.App"):
+            app = Gio.Application(
+                application_id=app_id, flags=Gio.ApplicationFlags.FLAGS_NONE
+            )
+            app.register(None)
+            if app.get_is_remote():
+                app.activate_action("quit", None)
     except Exception:
         pass
 
@@ -171,8 +175,8 @@ def _run_self_test() -> int:
     gi.require_version("Notify", "0.7")
     from gi.repository import AyatanaAppIndicator3, GLib, Gtk, Notify, WebKit2
 
-    from zalo_lite.assets import ensure_all_installed_icons
-    from zalo_lite.injected import LITE_CSS, build_bridge_js
+    from uzalo.assets import ensure_all_installed_icons
+    from uzalo.injected import LITE_CSS, build_bridge_js
 
     ensure_app_dirs()
     store = SettingsStore()
@@ -286,7 +290,7 @@ def _run_self_test() -> int:
 
 
 def _build_and_run_app(start_minimized: bool = False) -> int:
-    """Import GTK/WebKit stack and run the single-instance ZaloLiteApp."""
+    """Import GTK/WebKit stack and run the single-instance UZaloApp."""
     _configure_env_before_webkit(self_test=False)
 
     import gi
@@ -307,10 +311,10 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
         WebKit2,
     )
 
-    from zalo_lite.assets import ensure_all_installed_icons
-    from zalo_lite.injected import LITE_CSS, build_bridge_js
+    from uzalo.assets import ensure_all_installed_icons
+    from uzalo.injected import LITE_CSS, build_bridge_js
 
-    class ZaloLiteApp(Gtk.Application):
+    class UZaloApp(Gtk.Application):
         """Native single-instance GTK 3 + WebKit2GTK 4.1 shell for Zalo Web."""
 
         def __init__(self, minimized: bool = False) -> None:
@@ -410,7 +414,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
             call_btn = Gtk.Button(label="📞 Gọi điện")
             call_btn.set_tooltip_text(
-                "Chuyển sang chế độ Zalo Desktop để Gọi Thoại / Gọi Video"
+                "Chuyển sang chế độ UZalo Desktop để Gọi Thoại / Gọi Video"
             )
             call_btn.connect("clicked", lambda *_: self._switch_to_desktop_call_mode())
             self.header.pack_start(call_btn)
@@ -418,7 +422,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             reload_btn = Gtk.Button.new_from_icon_name(
                 "view-refresh-symbolic", Gtk.IconSize.BUTTON
             )
-            reload_btn.set_tooltip_text("Tải lại Zalo (Ctrl+R)")
+            reload_btn.set_tooltip_text("Tải lại UZalo (Ctrl+R)")
             reload_btn.connect("clicked", lambda *_: self.webview.reload())
             self.header.pack_end(reload_btn)
 
@@ -464,8 +468,8 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     None,
                 )
             )
-            ucm.register_script_message_handler("zaloLite")
-            ucm.connect("script-message-received::zaloLite", self._on_script_message)
+            ucm.register_script_message_handler("uzalo")
+            ucm.connect("script-message-received::uzalo", self._on_script_message)
 
             self.webview = WebKit2.WebView(
                 web_context=web_ctx, user_content_manager=ucm
@@ -504,7 +508,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
             menu = Gtk.Menu()
 
-            toggle_item = Gtk.MenuItem(label="Hiện / Ẩn Zalo Lite")
+            toggle_item = Gtk.MenuItem(label="Hiện / Ẩn UZalo")
             toggle_item.connect("activate", lambda *_: self.toggle_window())
             menu.append(toggle_item)
 
@@ -570,7 +574,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             }
             if update_theme:
                 payload["darkMode"] = self.settings.dark_mode
-            js = f"window.__zaloLiteApplyState && window.__zaloLiteApplyState({json.dumps(payload)});"
+            js = f"window.__uzaloApplyState && window.__uzaloApplyState({json.dumps(payload)});"
             self.webview.evaluate_javascript(js, -1, None, None, None, None, None)
 
         def set_focus_mode(self, enabled: bool) -> None:
@@ -638,8 +642,8 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 if not self._tray_hint_shown:
                     self._tray_hint_shown = True
                     self._send_notification(
-                        "Zalo Lite đang chạy dưới khay hệ thống",
-                        "Nhấp icon Zalo ở thanh trạng thái để mở lại (Ctrl+Q để thoát hẳn).",
+                        "UZalo đang chạy dưới khay hệ thống",
+                        "Nhấp icon UZalo ở thanh trạng thái để mở lại (Ctrl+Q để thoát hẳn).",
                     )
                 return True
             self.quit_app()
@@ -701,7 +705,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             ):
                 _launch_desktop_mode(detach=True, extra_args=extra_args)
                 self._send_notification(
-                    APP_NAME, "Đang mở Zalo Lite (Chế độ Gọi Điện & Video)..."
+                    APP_NAME, "Đang mở UZalo (Chế độ Gọi Điện & Video)..."
                 )
             else:
                 dialog = Gtk.MessageDialog(
@@ -709,7 +713,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     flags=Gtk.DialogFlags.MODAL,
                     message_type=Gtk.MessageType.INFO,
                     buttons=Gtk.ButtonsType.OK,
-                    text="Chưa cài đặt bộ gọi điện Zalo Desktop. Hãy chạy ./install.sh trong thư mục zalo-lite.",
+                    text="Chưa cài đặt bộ gọi điện UZalo Desktop. Hãy chạy ./install.sh trong thư mục uzalo.",
                 )
                 dialog.run()
                 dialog.destroy()
@@ -724,7 +728,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     flags=Gtk.DialogFlags.MODAL,
                     message_type=Gtk.MessageType.QUESTION,
                     buttons=Gtk.ButtonsType.YES_NO,
-                    text="Zalo Web bị VNG khóa tính năng gọi điện. Bạn có muốn mở ngay bản Zalo Lite Desktop (hỗ trợ Gọi Thoại, Gọi Video & Gọi lại) không?",
+                    text="Zalo Web bị VNG khóa tính năng gọi điện. Bạn có muốn mở ngay bản UZalo Desktop (hỗ trợ Gọi Thoại, Gọi Video & Gọi lại) không?",
                 )
                 response = dialog.run()
                 dialog.destroy()
@@ -749,7 +753,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             elif msg_type == "notify":
                 if not self.window.is_active():
                     self._send_notification(
-                        str(data.get("title") or "Zalo"),
+                        str(data.get("title") or APP_NAME),
                         str(data.get("body") or ""),
                     )
             elif msg_type == "call_requested":
@@ -834,7 +838,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     flags=Gtk.DialogFlags.MODAL,
                     message_type=Gtk.MessageType.QUESTION,
                     buttons=Gtk.ButtonsType.YES_NO,
-                    text="Cho phép Zalo Lite sử dụng Micro / Camera cho cuộc gọi?",
+                    text="Cho phép UZalo sử dụng Micro / Camera cho cuộc gọi?",
                 )
                 response = dialog.run()
                 dialog.destroy()
@@ -848,7 +852,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
         def _on_download_started(
             self, _ctx: WebKit2.WebContext, download: WebKit2.Download
         ) -> None:
-            state: dict[str, str] = {"filename": "zalo-download"}
+            state: dict[str, str] = {"filename": "uzalo-download"}
 
             def _decide_dest(_dl: WebKit2.Download, suggested: str) -> bool:
                 dest = resolve_unique_download_path(get_downloads_dir(), suggested)
@@ -858,7 +862,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
             def _finished(_dl: WebKit2.Download) -> None:
                 self._send_notification(
-                    "Zalo Lite — Đã tải xuống", state["filename"]
+                    "UZalo — Đã tải xuống", state["filename"]
                 )
 
             def _failed(_dl: WebKit2.Download, error: GLib.Error) -> None:
@@ -902,7 +906,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     if ok and png_bytes:
                         b64 = base64.b64encode(png_bytes).decode("ascii")
                         self.webview.evaluate_javascript(
-                            f"window.__zaloLitePastePngBase64({json.dumps(b64)});",
+                            f"window.__uzaloPastePngBase64({json.dumps(b64)});",
                             -1,
                             None,
                             None,
@@ -972,15 +976,15 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
     GLib.set_prgname(PRG_NAME)
     GLib.set_application_name(APP_NAME)
-    app = ZaloLiteApp(minimized=start_minimized)
+    app = UZaloApp(minimized=start_minimized)
     return app.run([])
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for Zalo Lite."""
+    """CLI entry point for UZalo."""
     parser = argparse.ArgumentParser(
         prog=PRG_NAME,
-        description="Zalo Lite — minimalist native Ubuntu desktop client for Zalo",
+        description="UZalo — ứng dụng Zalo tối ưu cho Ubuntu",
     )
     parser.add_argument(
         "--desktop",
@@ -1005,7 +1009,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--quit",
         action="store_true",
-        help="Quit running Zalo Lite instances cleanly",
+        help="Quit running UZalo instances cleanly",
     )
     parser.add_argument(
         "--self-test",
