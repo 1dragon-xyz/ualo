@@ -9,6 +9,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 from uzalo import __version__
@@ -68,9 +70,104 @@ def _spawn_detached(
     )
 
 
+_SOUND_LOCK = threading.Lock()
+_LAST_NOTIFY_SOUND_AT = 0.0
+_FALLBACK_SOUND_PATHS = (
+    "/usr/share/sounds/Yaru/stereo/message-new-instant.oga",
+    "/usr/share/sounds/freedesktop/stereo/message-new-instant.oga",
+)
+
+
+def _play_linux_notification_sound(min_interval: float = 0.6) -> None:
+    """Play a non-blocking desktop message cue on Linux, throttled against bursts."""
+    global _LAST_NOTIFY_SOUND_AT
+    now = time.monotonic()
+    with _SOUND_LOCK:
+        if now - _LAST_NOTIFY_SOUND_AT < min_interval:
+            return
+        _LAST_NOTIFY_SOUND_AT = now
+
+    canberra = shutil.which("canberra-gtk-play")
+    pw_play = shutil.which("pw-play")
+    fallback_file = next(
+        (path for path in _FALLBACK_SOUND_PATHS if os.path.isfile(path)), None
+    )
+    if not canberra and not (pw_play and fallback_file):
+        return
+
+    def _runner() -> None:
+        if canberra:
+            try:
+                proc = subprocess.run(
+                    [canberra, "-i", "message-new-instant"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    return
+            except Exception:
+                pass
+        if pw_play and fallback_file:
+            try:
+                subprocess.run(
+                    [pw_play, fallback_file],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                    check=False,
+                )
+            except Exception:
+                pass
+
+    threading.Thread(target=_runner, daemon=True).start()
+
+
+def _publish_unity_badge(count: int, *, wait: bool = False) -> None:
+    """Emit com.canonical.Unity.LauncherEntry.Update for uzalo.desktop on D-Bus."""
+    gdbus = shutil.which("gdbus")
+    if not gdbus:
+        return
+    normalized = max(0, min(9999, int(count)))
+    visible = "true" if normalized > 0 else "false"
+    payload = f"{{ 'count': <int64 {normalized}>, 'count-visible': <{visible}> }}"
+    cmd = [
+        gdbus,
+        "emit",
+        "--session",
+        "--object-path",
+        "/com/canonical/Unity/LauncherEntry",
+        "--signal",
+        "com.canonical.Unity.LauncherEntry.Update",
+        f"application://{PRG_NAME}.desktop",
+        payload,
+    ]
+
+    def _emit() -> None:
+        try:
+            subprocess.run(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1,
+                check=False,
+            )
+        except Exception:
+            pass
+
+    if wait:
+        _emit()
+    else:
+        threading.Thread(target=_emit, daemon=True).start()
+
+
 def _resolve_desktop_launch() -> tuple[Path, dict[str, str]] | None:
     """Resolve the extracted UZalo-branded AppDir launcher or fallback AppImage."""
-    desktop_env = {"ZALO_DESKTOP_FILE": f"{PRG_NAME}.desktop"}
+    desktop_env = {
+        "ZALO_DESKTOP_FILE": f"{PRG_NAME}.desktop",
+        "CHROME_DESKTOP": f"{PRG_NAME}.desktop",
+    }
     if DESKTOP_APPRUN_PATH.is_file() and os.access(DESKTOP_APPRUN_PATH, os.X_OK):
         return (
             DESKTOP_APPRUN_PATH,
@@ -396,6 +493,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._tray_hint_shown = False
             self._call_prompt_open = False
             self._unread_count = 0
+            self._active_notifications: set[object] = set()
 
             self.settings_store: SettingsStore
             self.icons: dict[str, Path] = {}
@@ -496,6 +594,10 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self.window.set_titlebar(self.header)
             self.window.connect("delete-event", self._on_window_delete)
             self.window.connect("key-press-event", self._on_key_press)
+            self.window.connect(
+                "focus-in-event",
+                lambda *_: (self.window.set_urgency_hint(False), False)[1],
+            )
 
         def _build_webview(self) -> None:
             data_mgr = WebKit2.WebsiteDataManager(
@@ -720,6 +822,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._force_quitting = True
             self._capture_window_size()
             self.settings_store.save()
+            _publish_unity_badge(0, wait=True)
             self.quit()
 
         def _open_external(self, uri: str) -> None:
@@ -737,11 +840,37 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             except Exception as exc:
                 print(f"Không thể mở thư mục Tải xuống: {exc}", file=sys.stderr)
 
-        def _send_notification(self, title: str, body: str = "") -> None:
+        def _send_notification(
+            self,
+            title: str,
+            body: str = "",
+            *,
+            category: str = "im.received",
+            urgent: bool = False,
+            play_sound: bool = False,
+        ) -> None:
             try:
                 notif = Notify.Notification.new(
                     title, body, str(self.icons["png_128"])
                 )
+                notif.set_hint("desktop-entry", GLib.Variant("s", PRG_NAME))
+                notif.set_hint("category", GLib.Variant("s", category))
+                notif.set_urgency(
+                    Notify.Urgency.CRITICAL if urgent else Notify.Urgency.NORMAL
+                )
+                notif.add_action(
+                    "default",
+                    "Mở UZalo",
+                    lambda _n, _a, _u=None: GLib.idle_add(self.show_window),
+                    None,
+                )
+                self._active_notifications.add(notif)
+                notif.connect("closed", lambda n: self._active_notifications.discard(n))
+                if play_sound:
+                    notif.set_hint(
+                        "sound-name", GLib.Variant("s", "message-new-instant")
+                    )
+                    _play_linux_notification_sound()
                 notif.show()
             except Exception:
                 pass
@@ -751,6 +880,8 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             if count == self._unread_count:
                 return
             self._unread_count = count
+            _publish_unity_badge(count)
+            self.window.set_urgency_hint(count > 0 and not self.window.is_active())
             if count > 0:
                 self.header.set_subtitle(f"{count} tin nhắn chưa đọc")
                 if self.indicator is not None:
@@ -820,7 +951,9 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     self._send_notification(
                         str(data.get("title") or APP_NAME),
                         str(data.get("body") or ""),
+                        play_sound=True,
                     )
+                    self.window.set_urgency_hint(True)
             elif msg_type == "call_requested":
                 GLib.idle_add(lambda: (self._prompt_switch_to_desktop_call(), False)[1])
 

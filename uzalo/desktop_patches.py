@@ -1,4 +1,4 @@
-"""Idempotent runtime patches for the extracted UZalo Desktop app.asar bundle."""
+"""Idempotent runtime patches for the extracted UZalo Desktop bundle."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 import os
 import struct
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from uzalo.config import DESKTOP_APPDIR_PATH
@@ -49,6 +49,449 @@ _ENDED_RESET_NEW = """\tif (state.phase === "ended") {
 \t\tshowNetworkNotice("stable");
 \t\tpushToTalkHeld = false;"""
 
+_BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : "zalo.desktop";',
+        '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : (process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");',
+    ),
+    (
+        '\t\t\ttray.setToolTip("Zalo");',
+        '\t\t\ttray.setToolTip("UZalo");',
+    ),
+)
+
+_LAUNCHER_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        "let _desktopFiles = null;",
+        "let _desktopFiles = null;\nlet _inBadgeHook = false;",
+    ),
+    (
+        '\t\tif (app.setDesktopName) {\n\t\t\tapp.setDesktopName("zalo");\n\t\t}',
+        '\t\tif (app.setDesktopName) {\n\t\t\tapp.setDesktopName(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");\n\t\t}',
+    ),
+    (
+        '\tipcMain.on("zalo-notification-badge-count", (_event, rawCount) => {\n\t\tsetCount(rawCount);\n\t});',
+        '\tconst prevSetBadgeCount = typeof app.setBadgeCount === "function" ? app.setBadgeCount.bind(app) : null;\n'
+        "\tapp.setBadgeCount = (rawCount) => {\n"
+        "\t\tconst res = prevSetBadgeCount ? prevSetBadgeCount(rawCount) : false;\n"
+        "\t\tif (!_inBadgeHook) {\n"
+        "\t\t\tconst normalized = normalizeCount(rawCount);\n"
+        "\t\t\tif (normalized !== _lastCount) {\n"
+        "\t\t\t\t_lastCount = normalized;\n"
+        "\t\t\t\tpublishUnityBadge(normalized);\n"
+        "\t\t\t}\n"
+        "\t\t}\n"
+        "\t\treturn res;\n"
+        "\t};\n"
+        '\tipcMain.on("zalo-notification-badge-count", (_event, rawCount) => {\n'
+        "\t\tsetCount(rawCount);\n"
+        "\t});",
+    ),
+    (
+        "\ttry {\n\t\tif (_app && _app.setBadgeCount) {\n\t\t\t_app.setBadgeCount(count);\n\t\t}\n\t} catch (_) {}\n\tpublishUnityBadge(count);",
+        "\ttry {\n"
+        "\t\tif (_app && _app.setBadgeCount) {\n"
+        "\t\t\t_inBadgeHook = true;\n"
+        "\t\t\ttry {\n"
+        "\t\t\t\t_app.setBadgeCount(count);\n"
+        "\t\t\t} finally {\n"
+        "\t\t\t\t_inBadgeHook = false;\n"
+        "\t\t\t}\n"
+        "\t\t}\n"
+        "\t} catch (_) {}\n"
+        "\tpublishUnityBadge(count);",
+    ),
+)
+
+_TRAY_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        "\t_tray.setImage(count > 0 ? _nativeImage.createFromBuffer(renderTrayBadge(_baseBuffer, count)) : _iconPath);",
+        "\t_tray.setImage(count > 0 ? _nativeImage.createFromBuffer(renderTrayBadge(_baseBuffer, count)) : _iconPath);\n"
+        '\tif (typeof _tray.setToolTip === "function") {\n'
+        '\t\t_tray.setToolTip(count > 0 ? `UZalo (${count} chưa đọc)` : "UZalo");\n'
+        "\t}",
+    ),
+)
+
+_INCOMING_HELPERS = """const fs = require("fs");
+const path = require("path");
+const { execFile } = require("child_process");
+const _NOTIFY_SOUND_FILES = [
+\t"/usr/share/sounds/Yaru/stereo/message-new-instant.oga",
+\t"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
+];
+let incomingNotif = null;
+const missedNotifs = new Set();
+function getDesktopEntry() {
+\tconst raw = String(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop").trim();
+\tif (!raw) return "uzalo.desktop";
+\treturn raw.endsWith(".desktop") ? raw : raw + ".desktop";
+}
+function resolveBrandIcon(assetsDir) {
+\tif (!assetsDir) return undefined;
+\tconst candidate = path.join(assetsDir, "..", "pc-dist", "favicon-512x512.png");
+\treturn fs.existsSync(candidate) ? candidate : undefined;
+}
+function playNotifySound() {
+\tif (process.platform !== "linux") return;
+\texecFile("canberra-gtk-play", ["-i", "message-new-instant"], { timeout: 2e3 }, (err) => {
+\t\tif (!err) return;
+\t\tconst soundFile = _NOTIFY_SOUND_FILES.find((p) => fs.existsSync(p));
+\t\tif (soundFile) execFile("pw-play", [soundFile], { timeout: 3e3 }, () => {});
+\t});
+}
+function setLauncherUrgent(urgent) {
+\tif (process.platform !== "linux") return;
+\tconst payload = `{ 'urgent': <${urgent ? "true" : "false"}> }`;
+\texecFile("gdbus", [
+\t\t"emit",
+\t\t"--session",
+\t\t"--object-path",
+\t\t"/com/canonical/Unity/LauncherEntry",
+\t\t"--signal",
+\t\t"com.canonical.Unity.LauncherEntry.Update",
+\t\t`application://${getDesktopEntry()}`,
+\t\tpayload
+\t], { timeout: 1e3 }, () => {});
+}
+function focusMainWindow() {
+\ttry {
+\t\tconst { BrowserWindow } = require("electron");
+\t\tconst target = BrowserWindow.getAllWindows().find((w) => {
+\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;
+\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";
+\t\t\treturn title !== "Shared Worker" && title !== "SQLite";
+\t\t});
+\t\tif (!target) return;
+\t\tif (target.isMinimized()) target.restore();
+\t\tif (!target.isVisible()) target.show();
+\t\ttarget.focus();
+\t\tif (typeof target.moveTop === "function") target.moveTop();
+\t\ttry {
+\t\t\ttarget.webContents.send("show-from-tray");
+\t\t} catch (_) {}
+\t} catch (_) {}
+}
+function closeIncomingOsNotification() {
+\tsetLauncherUrgent(false);
+\tif (!incomingNotif) return;
+\tconst notif = incomingNotif;
+\tincomingNotif = null;
+\ttry {
+\t\tnotif.close();
+\t} catch (_) {}
+}
+function formatCallDesc(state) {
+\tconst statusCode = state && (state.statusCode || (state.video ? "incomingVideo" : "incomingVoice"));
+\tconst params = { ...(state && state.statusParams) };
+\tif (!params.inviter) params.inviter = (state && state.inviter) || translate("unknownCaller");
+\tlet desc = translate(statusCode);
+\tfor (const [k, v] of Object.entries(params)) {
+\t\tdesc = desc.replaceAll("{" + k + "}", String(v));
+\t}
+\treturn desc;
+}
+function showIncomingOsNotification(state, assetsDir) {
+\tcloseIncomingOsNotification();
+\tsetLauncherUrgent(true);
+\ttry {
+\t\tconst { Notification } = require("electron");
+\t\tif (!Notification || !Notification.isSupported()) return;
+\t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");
+\t\tconst desc = formatCallDesc(state);
+\t\tconst actionHint = locale === "en" ? "Click to open call window" : "Nhấn để mở cửa sổ nghe máy";
+\t\tconst notif = new Notification({
+\t\t\ttitle: (locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ") + caller,
+\t\t\tbody: `${desc} · ${actionHint}`,
+\t\t\ticon: resolveBrandIcon(assetsDir),
+\t\t\turgency: "critical",
+\t\t\ttimeoutType: "never",
+\t\t\tsilent: true
+\t\t});
+\t\tincomingNotif = notif;
+\t\tnotif.on("click", () => {
+\t\t\tif (win && !win.isDestroyed()) {
+\t\t\t\tif (win.isMinimized()) win.restore();
+\t\t\t\twin.show();
+\t\t\t\twin.setAlwaysOnTop(true, "screen-saver");
+\t\t\t\twin.moveTop();
+\t\t\t\twin.focus();
+\t\t\t} else {
+\t\t\t\tfocusMainWindow();
+\t\t\t}
+\t\t});
+\t\tnotif.on("close", () => {
+\t\t\tif (incomingNotif === notif) incomingNotif = null;
+\t\t});
+\t\tnotif.show();
+\t} catch (_) {}
+}
+function notifyMissed(state, assetsDir) {
+\tplayNotifySound();
+\ttry {
+\t\tconst { BrowserWindow, Notification } = require("electron");
+\t\tconst mw = BrowserWindow.getAllWindows().find((w) => {
+\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;
+\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";
+\t\t\treturn title !== "Shared Worker" && title !== "SQLite";
+\t\t});
+\t\tif (mw && !mw.isFocused()) mw.flashFrame(true);
+\t\tif (!Notification || !Notification.isSupported()) return;
+\t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");
+\t\tconst isVideo = Boolean(state && state.video);
+\t\tconst body = locale === "en"
+\t\t\t? `You missed a ${isVideo ? "video " : ""}call on UZalo · Click to open`
+\t\t\t: `Bạn có cuộc gọi ${isVideo ? "video " : ""}nhỡ trên UZalo · Nhấn để mở`;
+\t\tconst notif = new Notification({
+\t\t\ttitle: (locale === "en" ? "Missed call — " : "Cuộc gọi nhỡ — ") + caller,
+\t\t\tbody,
+\t\t\ticon: resolveBrandIcon(assetsDir),
+\t\t\turgency: "normal",
+\t\t\tsilent: false
+\t\t});
+\t\tmissedNotifs.add(notif);
+\t\tnotif.on("click", () => {
+\t\t\tfocusMainWindow();
+\t\t\ttry {
+\t\t\t\tnotif.close();
+\t\t\t} catch (_) {}
+\t\t});
+\t\tnotif.on("close", () => missedNotifs.delete(notif));
+\t\tnotif.show();
+\t} catch (_) {}
+}"""
+
+_ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        'const path = require("path");',
+        _INCOMING_HELPERS,
+    ),
+    (
+        '\t\tshow: false,\n\t\ttitle: "Zalo: " + translate("incoming"),',
+        '\t\ticon: resolveBrandIcon(assetsDir),\n\t\tshow: false,\n\t\ttitle: "UZalo: " + translate("incoming"),',
+    ),
+    (
+        "\t\tnotice.showInactive();\n"
+        "\t\t// alwaysOnTop of the constructor does not reach a window shown later (X11:\n"
+        "\t\t// no _NET_WM_STATE_ABOVE, the notice stayed under Zalo's main window).\n"
+        "\t\tnotice.setAlwaysOnTop(true);\n"
+        "\t\tnotice.moveTop();\n"
+        "\t\tnotice.flashFrame(true);\n"
+        "\t});",
+        "\t\tnotice.show();\n"
+        '\t\tnotice.setAlwaysOnTop(true, "screen-saver");\n'
+        "\t\tnotice.moveTop();\n"
+        "\t\tnotice.focus();\n"
+        "\t\tnotice.flashFrame(true);\n"
+        "\t\tshowIncomingOsNotification(pending || state, assetsDir);\n"
+        "\t});",
+    ),
+    (
+        '\tnotice.on("close", () => {\n'
+        "\t\t// The engine-driven close() clears `win` first; reaching here with the\n"
+        "\t\t// notice still current means the user closed it, which declines the call.\n"
+        "\t\tif (win !== notice) return;",
+        '\tnotice.on("close", () => {\n'
+        "\t\tcloseIncomingOsNotification();\n"
+        "\t\t// The engine-driven close() clears `win` first; reaching here with the\n"
+        "\t\t// notice still current means the user closed it, which declines the call.\n"
+        "\t\tif (win !== notice) return;",
+    ),
+    (
+        '\tnotice.on("closed", () => {\n\t\tif (win !== notice) return;',
+        '\tnotice.on("closed", () => {\n\t\tcloseIncomingOsNotification();\n\t\tif (win !== notice) return;',
+    ),
+    (
+        "function close() {",
+        "function close() {\n\tcloseIncomingOsNotification();",
+    ),
+    (
+        '\t\twin.setTitle("Zalo: " + translate("incoming"));',
+        '\t\twin.setTitle("UZalo: " + translate("incoming"));',
+    ),
+    (
+        "\tsetLocale,\n\tsetOnUserClose\n};",
+        "\tsetLocale,\n\tsetOnUserClose,\n\tnotifyMissed\n};",
+    ),
+)
+
+_ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        'const incoming = require("./incoming");\n// Closing the incoming notice without answering declines the call.\nincoming.setOnUserClose(() => send({ action: "reject" }));',
+        'const incoming = require("./incoming");\n// Closing the incoming notice without answering declines the call.\nincoming.setOnUserClose(() => {\n\tincomingDismissedByUser = true;\n\tsend({ action: "reject" });\n});',
+    ),
+    (
+        "let closeTimer = null;",
+        "let closeTimer = null;\nlet incomingDismissedByUser = false;\nlet lastIncomingState = null;",
+    ),
+    (
+        '\t\tif (m.phase === "incoming") {\n'
+        "\t\t\t// The Rust engine has already applied the missing-device policy.\n"
+        "\t\t\tlastState = m;\n"
+        "\t\t\tif (!incoming.isOpen()) camStartOff = false;\n"
+        "\t\t\tincoming.show(m, ASSETS_DIR);\n"
+        "\t\t\treturn;\n"
+        "\t\t}\n"
+        "\t\tif (incoming.isOpen()) {\n"
+        "\t\t\tincoming.close();\n"
+        "\t\t\t// Missed or declined before answering: nothing else to show.\n"
+        '\t\t\tif (m.phase === "ended") {\n'
+        "\t\t\t\tlastState = null;\n"
+        "\t\t\t\tcamStartOff = false;\n"
+        "\t\t\t\treturn;\n"
+        "\t\t\t}\n"
+        "\t\t}",
+        '\t\tif (m.phase === "incoming") {\n'
+        "\t\t\t// The Rust engine has already applied the missing-device policy.\n"
+        "\t\t\tlastState = m;\n"
+        "\t\t\tif (!incoming.isOpen()) {\n"
+        "\t\t\t\tcamStartOff = false;\n"
+        "\t\t\t\tincomingDismissedByUser = false;\n"
+        "\t\t\t}\n"
+        "\t\t\tlastIncomingState = m;\n"
+        "\t\t\tincoming.show(m, ASSETS_DIR);\n"
+        "\t\t\treturn;\n"
+        "\t\t}\n"
+        "\t\tif (incoming.isOpen()) {\n"
+        "\t\t\tconst missed = m.phase === \"ended\" && !incomingDismissedByUser ? lastIncomingState : null;\n"
+        "\t\t\tlastIncomingState = null;\n"
+        "\t\t\tincomingDismissedByUser = false;\n"
+        "\t\t\tincoming.close();\n"
+        "\t\t\t// Missed or declined before answering: notify on remote missed call.\n"
+        '\t\t\tif (m.phase === "ended") {\n'
+        '\t\t\t\tif (missed && typeof incoming.notifyMissed === "function") incoming.notifyMissed(missed, ASSETS_DIR);\n'
+        "\t\t\t\tlastState = null;\n"
+        "\t\t\t\tcamStartOff = false;\n"
+        "\t\t\t\treturn;\n"
+        "\t\t\t}\n"
+        "\t\t}",
+    ),
+    (
+        '\t\tw.setTitle("Zalo Call - " + (m.name || "Zalo"));',
+        '\t\tw.setTitle("UZalo Call - " + (m.name || "UZalo"));',
+    ),
+    (
+        '\t} else if (m.type === "close") {\n\t\tcamStartOff = false;\n\t\tif (incoming.isOpen()) incoming.close();',
+        '\t} else if (m.type === "close") {\n'
+        "\t\tcamStartOff = false;\n"
+        "\t\tif (incoming.isOpen()) {\n"
+        "\t\t\tconst missed = !incomingDismissedByUser ? lastIncomingState : null;\n"
+        "\t\t\tlastIncomingState = null;\n"
+        "\t\t\tincomingDismissedByUser = false;\n"
+        "\t\t\tincoming.close();\n"
+        '\t\t\tif (missed && typeof incoming.notifyMissed === "function") incoming.notifyMissed(missed, ASSETS_DIR);\n'
+        "\t\t}",
+    ),
+    (
+        '\tipcMain.on("zcall-incoming-answer", (event, opts) => {\n\t\tif (!isIncomingPage(event)) return;',
+        '\tipcMain.on("zcall-incoming-answer", (event, opts) => {\n\t\tif (!isIncomingPage(event)) return;\n\t\tincomingDismissedByUser = true;',
+    ),
+    (
+        '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {',
+        '\t\tif (action.action === "reject") incomingDismissedByUser = true;\n'
+        '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {',
+    ),
+)
+
+_MAIN_DIST_HELPERS = """  let _desktopFiles = null;
+  const _uzaloFs = require('fs');
+  const { BrowserWindow: _UzaloBrowserWindow } = require('electron');
+  const _UZALO_SOUND_FILES = [
+    '/usr/share/sounds/Yaru/stereo/message-new-instant.oga',
+    '/usr/share/sounds/freedesktop/stereo/message-new-instant.oga'
+  ];
+  let _uzaloLastSoundAt = 0;
+  function _getUzaloMainWindow() {
+    return _UzaloBrowserWindow.getAllWindows().find((w) => {
+      if (!w || w.isDestroyed() || w.zcallWindow) return false;
+      const title = typeof w.getTitle === 'function' ? w.getTitle() : '';
+      return title !== 'Shared Worker' && title !== 'SQLite';
+    }) || null;
+  }
+  global.__uzaloPlayNotifySound = () => {
+    if (process.platform !== 'linux') return;
+    const now = Date.now();
+    if (now - _uzaloLastSoundAt < 600) return;
+    _uzaloLastSoundAt = now;
+    execFile('canberra-gtk-play', ['-i', 'message-new-instant'], { timeout: 2000 }, (err) => {
+      if (!err) return;
+      const soundFile = _UZALO_SOUND_FILES.find((p) => _uzaloFs.existsSync(p));
+      if (soundFile) execFile('pw-play', [soundFile], { timeout: 3000 }, () => {});
+    });
+  };
+  global.__uzaloFocusMainWindow = () => {
+    try {
+      const mw = _getUzaloMainWindow();
+      if (!mw) return;
+      if (mw.isMinimized()) mw.restore();
+      if (!mw.isVisible()) mw.show();
+      mw.focus();
+      if (typeof mw.moveTop === 'function') mw.moveTop();
+      try {
+        mw.webContents.send('show-from-tray');
+      } catch (_) {}
+    } catch (_) {}
+  };
+  global.__uzaloFlashMainWindow = () => {
+    try {
+      const mw = _getUzaloMainWindow();
+      if (mw && !mw.isFocused()) mw.flashFrame(true);
+    } catch (_) {}
+  };"""
+
+_MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        "  let _desktopFiles = null;",
+        _MAIN_DIST_HELPERS,
+    ),
+    (
+        "app.setDesktopName('zalo');",
+        "app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'uzalo.desktop');",
+    ),
+    (
+        'u=new o.Notification({title:t,body:r,icon:l,silent:s});return u.on("click",()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))})',
+        'u=new o.Notification({title:t,body:r,icon:l,silent:s});return u.on("click",()=>{if("function"==typeof global.__uzaloFocusMainWindow)global.__uzaloFocusMainWindow();Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))})',
+    ),
+    (
+        "u.show(),c",
+        '("linux"===process.platform&&(!s&&"function"==typeof global.__uzaloPlayNotifySound&&global.__uzaloPlayNotifySound(),"function"==typeof global.__uzaloFlashMainWindow&&global.__uzaloFlashMainWindow()),u.show()),c',
+    ),
+    (
+        "function en(e,t=!1){if(e){",
+        'function en(e,t=!1){if(e){if("linux"===process.platform){if(!e.isDestroyed()){if(e.isMinimized())e.restore();if(!e.isVisible())e.show();e.focus();if("function"==typeof e.moveTop)e.moveTop();}return;}',
+    ),
+)
+
+
+def _is_pair_applied(text: str, old: str, new: str) -> bool:
+    """Return True when new is present and no unpatched occurrences of old remain."""
+    if new not in text:
+        return False
+    return text.count(old) == new.count(old) * text.count(new)
+
+
+def _apply_exact_replacements(
+    source: str,
+    pairs: tuple[tuple[str, str], ...],
+    label: str,
+) -> tuple[str, bool]:
+    """Apply exact single-occurrence string replacements idempotently."""
+    if all(_is_pair_applied(source, old, new) for old, new in pairs):
+        return source, False
+
+    updated = source
+    for old, new in pairs:
+        if _is_pair_applied(updated, old, new):
+            continue
+        count = updated.count(old)
+        if count != 1:
+            raise ValueError(
+                f"Expected 1 occurrence for {label} anchor {old[:60]!r}, found {count}"
+            )
+        updated = updated.replace(old, new, 1)
+
+    return updated, updated != source
+
 
 def patch_zcall_call_js(source: str) -> tuple[str, bool]:
     """Suppress false unstable-connection banners before an outgoing call connects."""
@@ -67,6 +510,68 @@ def patch_zcall_call_js(source: str) -> tuple[str, bool]:
         raise ValueError("Unable to locate ended-phase reset anchor in call.js")
 
     return updated, updated != source
+
+
+def patch_build_main_js(source: str) -> tuple[str, bool]:
+    """Set UZalo CHROME_DESKTOP fallback and tray tooltip while preserving Zalo app.setName."""
+    return _apply_exact_replacements(source, _BUILD_MAIN_PAIRS, "build/main.js")
+
+
+def patch_launcher_badge_js(source: str) -> tuple[str, bool]:
+    """Bind Linux launcher badge to uzalo.desktop and mirror app.setBadgeCount to Unity D-Bus."""
+    return _apply_exact_replacements(
+        source, _LAUNCHER_BADGE_PAIRS, "build/plugins/launcher-badge/index.js"
+    )
+
+
+def patch_tray_badge_js(source: str) -> tuple[str, bool]:
+    """Sync UZalo unread count into the system tray tooltip."""
+    return _apply_exact_replacements(
+        source, _TRAY_BADGE_PAIRS, "build/plugins/tray-badge/index.js"
+    )
+
+
+def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
+    """Focus incoming call popup, emit critical OS notifications, and alert missed calls."""
+    return _apply_exact_replacements(
+        source, _ZCALL_INCOMING_PAIRS, "build/plugins/zcall/incoming.js"
+    )
+
+
+def patch_zcall_window_js(source: str) -> tuple[str, bool]:
+    """Detect caller-cancelled incoming calls for missed-call alerts and brand window title."""
+    return _apply_exact_replacements(
+        source, _ZCALL_WINDOW_PAIRS, "build/plugins/zcall/window.js"
+    )
+
+
+def patch_main_dist_js(source: str) -> tuple[str, bool]:
+    """Bind uzalo.desktop, restore window on notification click, and add Linux notify sound."""
+    return _apply_exact_replacements(
+        source, _MAIN_DIST_PAIRS, "app/main-dist/main.js"
+    )
+
+
+def _atomic_write_chunks(
+    target: Path, chunks: Iterable[bytes], mode: int = 0o644
+) -> None:
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}-", suffix=".tmp", dir=str(target.parent)
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            for chunk in chunks:
+                handle.write(chunk)
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, target)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_write_bytes(target: Path, payload: bytes, mode: int = 0o644) -> None:
+    _atomic_write_chunks(target, (payload,), mode=mode)
 
 
 def _collect_leaf_entries(
@@ -167,38 +672,64 @@ def patch_asar_files(
     padded_json = header_json + (b"\x00" * pad_len)
     new_pickle_size = 4 + len(padded_json)
     new_container_size = new_pickle_size + 4
-    prefix = struct.pack("<IIII", 4, new_container_size, new_pickle_size, len(header_json))
-
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=".app-", suffix=".asar.tmp", dir=str(asar_path.parent)
+    prefix = struct.pack(
+        "<IIII", 4, new_container_size, new_pickle_size, len(header_json)
     )
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(prefix)
-            handle.write(padded_json)
-            for _entry, chunk, _file_changed in rebuilt_chunks:
-                handle.write(chunk)
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, asar_path)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
+
+    _atomic_write_chunks(
+        asar_path,
+        [prefix, padded_json, *(chunk for _entry, chunk, _file_changed in rebuilt_chunks)],
+    )
 
     return changed_paths
 
 
-def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[str]:
-    """Apply runtime fixes to the extracted UZalo Desktop app.asar if present."""
-    asar_path = appdir / "resources" / "app.asar"
-    if not asar_path.is_file():
-        return []
-
-    def _transform_call_js(raw_bytes: bytes) -> tuple[bytes, bool]:
-        updated, changed = patch_zcall_call_js(raw_bytes.decode("utf-8"))
+def _wrap_text_transform(
+    func: Callable[[str], tuple[str, bool]],
+) -> Callable[[bytes], tuple[bytes, bool]]:
+    def _transform(raw_bytes: bytes) -> tuple[bytes, bool]:
+        updated, changed = func(raw_bytes.decode("utf-8"))
         return (updated.encode("utf-8") if changed else raw_bytes), changed
 
-    return patch_asar_files(
-        asar_path,
-        {"build/plugins/zcall/ui/call.js": _transform_call_js},
-    )
+    return _transform
+
+
+def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[str]:
+    """Apply runtime fixes to extracted UZalo Desktop ASAR and main-dist bundles."""
+    patched: list[str] = []
+    asar_path = appdir / "resources" / "app.asar"
+    if asar_path.is_file():
+        patched.extend(
+            patch_asar_files(
+                asar_path,
+                {
+                    "build/main.js": _wrap_text_transform(patch_build_main_js),
+                    "build/plugins/launcher-badge/index.js": _wrap_text_transform(
+                        patch_launcher_badge_js
+                    ),
+                    "build/plugins/tray-badge/index.js": _wrap_text_transform(
+                        patch_tray_badge_js
+                    ),
+                    "build/plugins/zcall/incoming.js": _wrap_text_transform(
+                        patch_zcall_incoming_js
+                    ),
+                    "build/plugins/zcall/window.js": _wrap_text_transform(
+                        patch_zcall_window_js
+                    ),
+                    "build/plugins/zcall/ui/call.js": _wrap_text_transform(
+                        patch_zcall_call_js
+                    ),
+                },
+            )
+        )
+
+    main_dist_path = appdir / "app" / "main-dist" / "main.js"
+    if main_dist_path.is_file():
+        updated_main, main_changed = patch_main_dist_js(
+            main_dist_path.read_text(encoding="utf-8")
+        )
+        if main_changed:
+            _atomic_write_bytes(main_dist_path, updated_main.encode("utf-8"))
+            patched.append("app/main-dist/main.js")
+
+    return patched

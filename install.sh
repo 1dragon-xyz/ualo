@@ -81,12 +81,12 @@ if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] 
   mv "$EXTRACTED_DIR" "$APPDIR_PATH"
   rm -rf "$STAGE_DIR"
   chmod u+w "$APPDIR_PATH" 2>/dev/null || true
-  chmod -R u+w "$APPDIR_PATH/app/pc-dist" "$APPDIR_PATH/usr/share/icons" 2>/dev/null || true
+  chmod -R u+w "$APPDIR_PATH/app/pc-dist" "$APPDIR_PATH/app/main-dist" "$APPDIR_PATH/resources" "$APPDIR_PATH/usr/share/icons" 2>/dev/null || true
   printf '%s\n' "$EXPECTED_SHA256" > "$STAMP_FILE"
 fi
 
 PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import apply_desktop_brand_icons; updated = apply_desktop_brand_icons(); assert len(updated) >= 9, updated; print(f'Đã cập nhật {len(updated)} icon UZalo cho khay hệ thống & cửa sổ Desktop.')"
-PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.desktop_patches import apply_desktop_runtime_patches; patched = apply_desktop_runtime_patches(); print('Đã vá cảnh báo kết nối giả khi đổ chuông (zcall).' if patched else 'Bản vá cảnh báo kết nối giả khi đổ chuông (zcall) đã sẵn sàng.')"
+PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.desktop_patches import apply_desktop_runtime_patches; patched = apply_desktop_runtime_patches(); print(f'Đã áp dụng {len(patched)} bản vá UZalo Desktop (thông báo, badge, gọi điện): {\", \".join(patched)}.' if patched else 'Các bản vá UZalo Desktop (thông báo, badge, gọi điện) đã sẵn sàng.')"
 
 # Install executable symlink
 ln -sfn "$ROOT_DIR/bin/uzalo" "$BIN_DIR/uzalo"

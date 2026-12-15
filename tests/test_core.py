@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import stat
 import struct
 import subprocess
@@ -11,16 +12,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from uzalo import __version__
-
+from uzalo.app import _resolve_desktop_launch
 from uzalo.assets import (
     DESKTOP_ICON_TARGETS,
     ICON_SVG,
     apply_desktop_brand_icons,
     ensure_icons,
 )
-from uzalo.desktop_patches import patch_asar_files, patch_zcall_call_js
 from uzalo.config import (
     APP_NAME,
     PRG_NAME,
@@ -29,6 +30,16 @@ from uzalo.config import (
     is_safe_external_url,
     parse_unread_count,
     resolve_unique_download_path,
+)
+from uzalo.desktop_patches import (
+    patch_asar_files,
+    patch_build_main_js,
+    patch_launcher_badge_js,
+    patch_main_dist_js,
+    patch_tray_badge_js,
+    patch_zcall_call_js,
+    patch_zcall_incoming_js,
+    patch_zcall_window_js,
 )
 
 
@@ -326,6 +337,312 @@ class CoreHelpersTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(proc.stdout.strip(), f"{APP_NAME} {__version__}")
+
+    def test_resolve_desktop_launch_exports_chrome_desktop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_apprun = Path(tmp) / "AppRun"
+            fake_apprun.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_apprun.chmod(0o755)
+            fake_appdir = Path(tmp)
+            with (
+                mock.patch("uzalo.app.DESKTOP_APPRUN_PATH", fake_apprun),
+                mock.patch("uzalo.app.DESKTOP_APPDIR_PATH", fake_appdir),
+            ):
+                resolved = _resolve_desktop_launch()
+            self.assertIsNotNone(resolved)
+            exe, env = resolved  # type: ignore[misc]
+            self.assertEqual(exe, fake_apprun)
+            self.assertEqual(env["ZALO_DESKTOP_FILE"], "uzalo.desktop")
+            self.assertEqual(env["CHROME_DESKTOP"], "uzalo.desktop")
+
+    def test_patch_build_main_js_preserves_app_name_and_is_idempotent(self) -> None:
+        sample = (
+            'app.setName("Zalo");\n'
+            'if (!process.env.CHROME_DESKTOP) {\n'
+            '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : "zalo.desktop";\n'
+            '}\n'
+            'app.once("ready", () => {\n'
+            '\t\t\ttray = new Tray(iconPath);\n'
+            '\t\t\ttray.setToolTip("Zalo");\n'
+            '});\n'
+        )
+        patched, changed = patch_build_main_js(sample)
+        self.assertTrue(changed)
+        self.assertIn('app.setName("Zalo");', patched)
+        self.assertIn('(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop")', patched)
+        self.assertIn('tray.setToolTip("UZalo");', patched)
+
+        patched_again, changed_again = patch_build_main_js(patched)
+        self.assertFalse(changed_again)
+        self.assertEqual(patched_again, patched)
+
+        with self.assertRaises(ValueError):
+            patch_build_main_js('app.setName("Zalo");')
+
+    def test_patch_launcher_badge_js_and_no_recursion_via_node(self) -> None:
+        sample = (
+            '"use strict";\n'
+            'const { execFile } = require("child_process");\n'
+            'const DBUS_OBJECT_PATH = "/com/canonical/Unity/LauncherEntry";\n'
+            'const DBUS_SIGNAL = "com.canonical.Unity.LauncherEntry.Update";\n'
+            'let _app = null;\n'
+            'let _lastCount = 0;\n'
+            'let _gdbusAvailable = null;\n'
+            'let _desktopFiles = null;\n'
+            'function register({ app, ipcMain }) {\n'
+            '\t_app = app;\n'
+            '\tif (process.platform !== "linux") return;\n'
+            '\t_desktopFiles = getDesktopFiles(app);\n'
+            '\ttry {\n'
+            '\t\tif (app.setDesktopName) {\n'
+            '\t\t\tapp.setDesktopName("zalo");\n'
+            '\t\t}\n'
+            '\t} catch (_) {}\n'
+            '\tipcMain.on("zalo-notification-badge-count", (_event, rawCount) => {\n'
+            '\t\tsetCount(rawCount);\n'
+            '\t});\n'
+            '}\n'
+            'function setCount(rawCount) {\n'
+            '\tconst count = normalizeCount(rawCount);\n'
+            '\tif (count === _lastCount) return;\n'
+            '\t_lastCount = count;\n'
+            '\ttry {\n'
+            '\t\tif (_app && _app.setBadgeCount) {\n'
+            '\t\t\t_app.setBadgeCount(count);\n'
+            '\t\t}\n'
+            '\t} catch (_) {}\n'
+            '\tpublishUnityBadge(count);\n'
+            '}\n'
+            'function publishUnityBadge(count) {\n'
+            '\tconst payload = `{ \'count\': <int64 ${count}> }`;\n'
+            '\tgetDesktopFiles(_app).forEach((d) => execFile("gdbus", [d, payload], {}, () => {}));\n'
+            '}\n'
+            'function normalizeCount(n) { return Math.max(0, Number.parseInt(n, 10) || 0); }\n'
+            'function getDesktopFiles() { return [process.env.ZALO_DESKTOP_FILE || "uzalo.desktop"]; }\n'
+            'module.exports = { register };\n'
+        )
+        patched, changed = patch_launcher_badge_js(sample)
+        self.assertTrue(changed)
+        self.assertIn(
+            'app.setDesktopName(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");',
+            patched,
+        )
+        patched_again, changed_again = patch_launcher_badge_js(patched)
+        self.assertFalse(changed_again)
+        self.assertEqual(patched_again, patched)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            driver = (
+                "const vm = require('vm'), assert = require('assert');\n"
+                "const execCalls = [], badgeCalls = []; let ipcCb = null; let desktopName = null;\n"
+                "const app = {\n"
+                "  setDesktopName: (n) => { desktopName = n; },\n"
+                "  setBadgeCount: (c) => { badgeCalls.push(c); return true; }\n"
+                "};\n"
+                "const ipcMain = { on: (ch, cb) => { if (ch === 'zalo-notification-badge-count') ipcCb = cb; } };\n"
+                "const mod = { exports: {} };\n"
+                "const req = (name) => name === 'child_process' ? { execFile: (_c, args, _o, cb) => { execCalls.push(args); cb && cb(null); } } : require(name);\n"
+                "vm.runInNewContext("
+                + json.dumps(patched)
+                + ", { module: mod, exports: mod.exports, require: req, process: { ...process, platform: 'linux', env: { ...process.env, ZALO_DESKTOP_FILE: 'uzalo.desktop' } } });\n"
+                "mod.exports.register({ app, ipcMain });\n"
+                "assert.strictEqual(desktopName, 'uzalo.desktop');\n"
+                "app.setBadgeCount(4);\n"
+                "assert.deepStrictEqual(badgeCalls, [4]);\n"
+                "assert.strictEqual(execCalls.length, 1);\n"
+                "ipcCb(null, 2);\n"
+                "assert.deepStrictEqual(badgeCalls, [4, 2]);\n"
+                "assert.strictEqual(execCalls.length, 2);\n"
+            )
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+
+    def test_patch_tray_badge_js_updates_tooltip_and_is_idempotent(self) -> None:
+        sample = (
+            'function setCount(rawCount) {\n'
+            '\t_tray.setImage(count > 0 ? _nativeImage.createFromBuffer(renderTrayBadge(_baseBuffer, count)) : _iconPath);\n'
+            '}\n'
+        )
+        patched, changed = patch_tray_badge_js(sample)
+        self.assertTrue(changed)
+        self.assertIn('_tray.setToolTip(count > 0 ? `UZalo (${count} chưa đọc)` : "UZalo");', patched)
+        patched_again, changed_again = patch_tray_badge_js(patched)
+        self.assertFalse(changed_again)
+        self.assertEqual(patched_again, patched)
+
+    def test_patch_zcall_incoming_and_window_js(self) -> None:
+        incoming_sample = (
+            '"use strict";\n'
+            'const path = require("path");\n'
+            'const translate = (k) => k;\n'
+            'let win = null, ready = false, pending = null, onUserClose = null, locale = "vi";\n'
+            'function show(state, assetsDir) {\n'
+            '\tconst { BrowserWindow } = require("electron");\n'
+            '\tconst notice = win = new BrowserWindow({\n'
+            '\t\tshow: false,\n'
+            '\t\ttitle: "Zalo: " + translate("incoming"),\n'
+            '\t});\n'
+            '\tnotice.webContents.on("did-finish-load", () => {\n'
+            '\t\tnotice.showInactive();\n'
+            "\t\t// alwaysOnTop of the constructor does not reach a window shown later (X11:\n"
+            "\t\t// no _NET_WM_STATE_ABOVE, the notice stayed under Zalo's main window).\n"
+            '\t\tnotice.setAlwaysOnTop(true);\n'
+            '\t\tnotice.moveTop();\n'
+            '\t\tnotice.flashFrame(true);\n'
+            '\t});\n'
+            '\tnotice.on("close", () => {\n'
+            '\t\t// The engine-driven close() clears `win` first; reaching here with the\n'
+            '\t\t// notice still current means the user closed it, which declines the call.\n'
+            '\t\tif (win !== notice) return;\n'
+            '\t});\n'
+            '\tnotice.on("closed", () => {\n'
+            '\t\tif (win !== notice) return;\n'
+            '\t});\n'
+            '}\n'
+            'function close() {\n'
+            '}\n'
+            'function setLocale(nextLocale) {\n'
+            '\tif (win && !win.isDestroyed()) {\n'
+            '\t\twin.setTitle("Zalo: " + translate("incoming"));\n'
+            '\t}\n'
+            '}\n'
+            'module.exports = {\n'
+            '\tshow,\n'
+            '\tclose,\n'
+            '\tisOpen,\n'
+            '\tsetLocale,\n'
+            '\tsetOnUserClose\n'
+            '};\n'
+        )
+        patched_inc, ch_inc = patch_zcall_incoming_js(incoming_sample)
+        self.assertTrue(ch_inc)
+        self.assertIn("notice.show();", patched_inc)
+        self.assertIn("notice.focus();", patched_inc)
+        self.assertIn('urgency: "critical"', patched_inc)
+        self.assertIn("function notifyMissed(state, assetsDir)", patched_inc)
+        self.assertIn('"UZalo: " + translate("incoming")', patched_inc)
+        self.assertFalse(patch_zcall_incoming_js(patched_inc)[1])
+
+        window_sample = (
+            'const incoming = require("./incoming");\n'
+            '// Closing the incoming notice without answering declines the call.\n'
+            'incoming.setOnUserClose(() => send({ action: "reject" }));\n'
+            'let closeTimer = null;\n'
+            'async function onEngineMessage(m) {\n'
+            '\tif (m.type === "state") {\n'
+            '\t\tif (m.phase === "incoming") {\n'
+            '\t\t\t// The Rust engine has already applied the missing-device policy.\n'
+            '\t\t\tlastState = m;\n'
+            '\t\t\tif (!incoming.isOpen()) camStartOff = false;\n'
+            '\t\t\tincoming.show(m, ASSETS_DIR);\n'
+            '\t\t\treturn;\n'
+            '\t\t}\n'
+            '\t\tif (incoming.isOpen()) {\n'
+            '\t\t\tincoming.close();\n'
+            '\t\t\t// Missed or declined before answering: nothing else to show.\n'
+            '\t\t\tif (m.phase === "ended") {\n'
+            '\t\t\t\tlastState = null;\n'
+            '\t\t\t\tcamStartOff = false;\n'
+            '\t\t\t\treturn;\n'
+            '\t\t\t}\n'
+            '\t\t}\n'
+            '\t\tw.setTitle("Zalo Call - " + (m.name || "Zalo"));\n'
+            '\t} else if (m.type === "close") {\n'
+            '\t\tcamStartOff = false;\n'
+            '\t\tif (incoming.isOpen()) incoming.close();\n'
+            '\t}\n'
+            '}\n'
+            'function registerHandlers() {\n'
+            '\tipcMain.on("zcall-incoming-answer", (event, opts) => {\n'
+            '\t\tif (!isIncomingPage(event)) return;\n'
+            '\t});\n'
+            '\tipcMain.on("zcall-ui-action", (event, action) => {\n'
+            '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {}\n'
+            '\t});\n'
+            '}\n'
+        )
+        patched_win, ch_win = patch_zcall_window_js(window_sample)
+        self.assertTrue(ch_win)
+        self.assertIn("incoming.notifyMissed(missed, ASSETS_DIR)", patched_win)
+        self.assertIn("incomingDismissedByUser = true;", patched_win)
+        self.assertIn('w.setTitle("UZalo Call - " + (m.name || "UZalo"));', patched_win)
+        self.assertFalse(patch_zcall_window_js(patched_win)[1])
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            # Verify via VM that remote hangup triggers notifyMissed once, while accept/reject does not
+            vm_driver = (
+                "const vm = require('vm'), assert = require('assert');\n"
+                "const missed = []; let isOpen = false; let closeCb = null;\n"
+                "const ipcListeners = {};\n"
+                "const ctx = {\n"
+                "  ASSETS_DIR: '/tmp/assets', lastState: null, camStartOff: false,\n"
+                "  win: { isDestroyed: () => false, setTitle: () => {} },\n"
+                "  ensureWindow: () => ctx.win, pushState: () => {}, enterVideoMode: () => {}, send: () => {},\n"
+                "  isIncomingPage: () => true,\n"
+                "  ipcMain: { on: (c, fn) => { ipcListeners[c] = fn; } },\n"
+                "  require: (m) => m === './incoming' ? {\n"
+                "    setOnUserClose: (fn) => { closeCb = fn; },\n"
+                "    isOpen: () => isOpen,\n"
+                "    show: () => { isOpen = true; },\n"
+                "    close: () => { isOpen = false; },\n"
+                "    notifyMissed: (st) => { missed.push(st); },\n"
+                "  } : { createStore: () => ({}) }\n"
+                "};\n"
+                "vm.runInNewContext("
+                + json.dumps(patched_win)
+                + ", ctx);\n"
+                "(async () => {\n"
+                "  ctx.registerHandlers();\n"
+                "  await ctx.onEngineMessage({ type: 'state', phase: 'incoming', name: 'Caller A', video: false });\n"
+                "  await ctx.onEngineMessage({ type: 'state', phase: 'ended' });\n"
+                "  assert.strictEqual(missed.length, 1);\n"
+                "  assert.strictEqual(missed[0].name, 'Caller A');\n"
+                "  await ctx.onEngineMessage({ type: 'state', phase: 'incoming', name: 'Caller B', video: true });\n"
+                "  ipcListeners['zcall-ui-action']({}, { action: 'reject' });\n"
+                "  await ctx.onEngineMessage({ type: 'close' });\n"
+                "  assert.strictEqual(missed.length, 1);\n"
+                "  await ctx.onEngineMessage({ type: 'state', phase: 'incoming', name: 'Caller C', video: true });\n"
+                "  ipcListeners['zcall-incoming-answer']({}, { camStartOff: false });\n"
+                "  await ctx.onEngineMessage({ type: 'state', phase: 'ended' });\n"
+                "  assert.strictEqual(missed.length, 1);\n"
+                "})().catch((e) => { console.error(e); process.exit(1); });\n"
+            )
+            proc = subprocess.run(
+                [node_bin, "-e", vm_driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+
+    def test_patch_main_dist_js_preserves_markers_and_is_idempotent(self) -> None:
+        sample = (
+            "// ZALO LINUX MAIN BADGE IPC START\n"
+            "  const { execFile } = require('child_process');\n"
+            "  let _desktopFiles = null;\n"
+            "  if (app.setDesktopName) { app.setDesktopName('zalo'); }\n"
+            "// ZALO LINUX MAIN BADGE IPC END\n"
+            'const req1 = \'if("darwin"!==process.platform){this.isAppSigned=!1;return!1;}\';\n'
+            "const req2 = 'process.env.TMPDIR';\n"
+            'const ki={createNotification:async(e,t,n={})=>{const{body:r,icon:i,tag:a,silent:s}=n;u=new o.Notification({title:t,body:r,icon:l,silent:s});return u.on("click",()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}),u.show(),c}};\n'
+            "function en(e,t=!1){if(e){e.show();}}\n"
+        )
+        patched, changed = patch_main_dist_js(sample)
+        self.assertTrue(changed)
+        self.assertIn('if("darwin"!==process.platform){this.isAppSigned=!1;return!1;}', patched)
+        self.assertIn("process.env.TMPDIR", patched)
+        self.assertIn("app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'uzalo.desktop');", patched)
+        self.assertIn("global.__uzaloPlayNotifySound", patched)
+        self.assertIn("global.__uzaloFocusMainWindow", patched)
+        self.assertIn('"linux"===process.platform', patched)
+
+        patched_again, changed_again = patch_main_dist_js(patched)
+        self.assertFalse(changed_again)
+        self.assertEqual(patched_again, patched)
+
+        with self.assertRaises(ValueError):
+            patch_main_dist_js("function broken() {}")
 
 
 if __name__ == "__main__":
