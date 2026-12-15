@@ -57,11 +57,12 @@ else
   mv -f "$APPIMAGE_PATH.part" "$APPIMAGE_PATH"
 fi
 
-# Extract verified AppImage once and replace tray/window PNGs with UZalo brand icons
+# Extract verified AppImage when stamp changes and apply UZalo brand icons & patches
 APPDIR_PATH="$DESKTOP_DIR/appdir"
 STAMP_FILE="$APPDIR_PATH/.uzalo-source-sha256"
-if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$EXPECTED_SHA256" ]]; then
-  echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon UZalo..."
+APPDIR_STAMP="${EXPECTED_SHA256}:patch-v2"
+if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$APPDIR_STAMP" ]]; then
+  echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá UZalo..."
   STAGE_DIR="$DESKTOP_DIR/.extract-tmp"
   rm -rf "$STAGE_DIR"
   mkdir -p "$STAGE_DIR"
@@ -82,7 +83,7 @@ if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] 
   rm -rf "$STAGE_DIR"
   chmod u+w "$APPDIR_PATH" 2>/dev/null || true
   chmod -R u+w "$APPDIR_PATH/app/pc-dist" "$APPDIR_PATH/app/main-dist" "$APPDIR_PATH/resources" "$APPDIR_PATH/usr/share/icons" 2>/dev/null || true
-  printf '%s\n' "$EXPECTED_SHA256" > "$STAMP_FILE"
+  printf '%s\n' "$APPDIR_STAMP" > "$STAMP_FILE"
 fi
 
 PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import apply_desktop_brand_icons; updated = apply_desktop_brand_icons(); assert len(updated) >= 9, updated; print(f'Đã cập nhật {len(updated)} icon UZalo cho khay hệ thống & cửa sổ Desktop.')"
@@ -111,7 +112,15 @@ Keywords=uzalo;zalo;ubuntu;chat;message;call;
 MimeType=x-scheme-handler/zalo;
 StartupNotify=true
 StartupWMClass=zalo
-Actions=WebLiteMode;ChromeMode;QuitApp;
+Actions=QuickGlance;FocusSettings;WebLiteMode;ChromeMode;QuitApp;
+
+[Desktop Action QuickGlance]
+Name=Xem nhanh (Quick Glance)
+Exec=$BIN_DIR/uzalo --glance
+
+[Desktop Action FocusSettings]
+Name=Cài đặt Tập trung & Thông báo
+Exec=$BIN_DIR/uzalo --settings
 
 [Desktop Action WebLiteMode]
 Name=Chế độ Web Siêu Nhẹ (Chỉ Chat)

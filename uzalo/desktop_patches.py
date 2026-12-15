@@ -12,6 +12,10 @@ from pathlib import Path
 
 from uzalo.config import DESKTOP_APPDIR_PATH
 
+_RUNTIME_ATTENTION_SRC = (
+    Path(__file__).resolve().parent / "runtime" / "uzalo_attention.js"
+)
+
 _NETWORK_NOTICE_OLD = """function showNetworkNotice(state) {
 \tconst el = $("networkNotice");
 \tclearTimeout(networkNoticeTimer);
@@ -51,13 +55,72 @@ _ENDED_RESET_NEW = """\tif (state.phase === "ended") {
 
 _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
     (
+        'const path = require("path");\nconst fs = require("fs");',
+        'const path = require("path");\n'
+        'const fs = require("fs");',
+    ),
+    (
+        'const appDir = fs.existsSync(path.join(__dirname, "..", "app")) ? path.join(__dirname, "..", "app") : path.join(path.dirname(process.execPath), "app");',
+        'const appDir = fs.existsSync(path.join(__dirname, "..", "app")) ? path.join(__dirname, "..", "app") : path.join(path.dirname(process.execPath), "app");\n'
+        "let uzaloAttention = null;\n"
+        "try {\n"
+        '\tuzaloAttention = require(path.join(appDir, "uzalo-attention.js"));\n'
+        "\tif (typeof global !== \"undefined\") global.__uzaloAttention = uzaloAttention;\n"
+        "} catch (e) {\n"
+        '\tconsole.error("[uzalo-attention] load failed:", e);\n'
+        "}",
+    ),
+    (
         '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : "zalo.desktop";',
         '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : (process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");',
+    ),
+    (
+        "\t\tlocale: trayLocale,",
+        "\t\tlocale: trayLocale,\n"
+        "\t\tattentionItems: uzaloAttention ? uzaloAttention.getTrayMenuItems({ locale: trayLocale, onChanged: updateTrayVisibilityMenu }) : [],",
+    ),
+    (
+        '\tstartHidden.release();\n});\napp.on("browser-window-created"',
+        "\tstartHidden.release();\n\tshowMainWindow();\n});\napp.on(\"browser-window-created\"",
     ),
     (
         '\t\t\ttray.setToolTip("Zalo");',
         '\t\t\ttray.setToolTip("UZalo");',
     ),
+    (
+        "\tupdateTrayVisibilityMenu();\n\tzcall.start(",
+        "\tif (uzaloAttention && typeof uzaloAttention.register === \"function\") {\n"
+        "\t\tuzaloAttention.register({\n"
+        "\t\t\tapp,\n"
+        "\t\t\tipcMain,\n"
+        "\t\t\tBrowserWindow,\n"
+        '\t\t\tNotification: require("electron").Notification,\n'
+        "\t\t\tonTrayMenuChanged: updateTrayVisibilityMenu,\n"
+        "\t\t\tshowMainWindow\n"
+        "\t\t});\n"
+        "\t}\n"
+        "\tupdateTrayVisibilityMenu();\n"
+        "\tzcall.start(",
+    ),
+)
+
+_TRAY_MENU_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        "function buildTrayMenuTemplate({ locale, visible, devModeItems = [], onToggleVisibility, onQuit } = {}) {",
+        "function buildTrayMenuTemplate({ locale, visible, devModeItems = [], attentionItems = [], onToggleVisibility, onQuit } = {}) {",
+    ),
+    (
+        "\t\t...devModeItems,\n\t\t{",
+        "\t\t...(attentionItems.length ? [{ type: \"separator\" }, ...attentionItems, { type: \"separator\" }] : []),\n"
+        "\t\t...devModeItems,\n\t\t{",
+    ),
+)
+
+_TRAY_MENU_LOCALE_PAIRS: tuple[tuple[str, str], ...] = (
+    ('"Mở Zalo"', '"Mở UZalo"'),
+    ('"Open Zalo"', '"Open UZalo"'),
+    ('"Ẩn Zalo"', '"Ẩn UZalo"'),
+    ('"Hide Zalo"', '"Hide UZalo"'),
 )
 
 _LAUNCHER_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
@@ -121,6 +184,8 @@ const _NOTIFY_SOUND_FILES = [
 \t"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
 ];
 let incomingNotif = null;
+let silentIncoming = null;
+let currentCallDecision = null;
 const missedNotifs = new Set();
 function getDesktopEntry() {
 \tconst raw = String(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop").trim();
@@ -134,6 +199,10 @@ function resolveBrandIcon(assetsDir) {
 }
 function playNotifySound() {
 \tif (process.platform !== "linux") return;
+\tif (global.__uzaloAttention && typeof global.__uzaloAttention.playNotifySound === "function") {
+\t\tglobal.__uzaloAttention.playNotifySound();
+\t\treturn;
+\t}
 \texecFile("canberra-gtk-play", ["-i", "message-new-instant"], { timeout: 2e3 }, (err) => {
 \t\tif (!err) return;
 \t\tconst soundFile = _NOTIFY_SOUND_FILES.find((p) => fs.existsSync(p));
@@ -191,17 +260,23 @@ function formatCallDesc(state) {
 \t}
 \treturn desc;
 }
-function showIncomingOsNotification(state, assetsDir) {
+function showIncomingOsNotification(state, assetsDir, callDecision) {
 \tcloseIncomingOsNotification();
-\tsetLauncherUrgent(true);
+\tif (!callDecision || callDecision.action === "active" || callDecision.priority === "vip" || callDecision.priority === "critical") {
+\t\tsetLauncherUrgent(true);
+\t}
 \ttry {
 \t\tconst { Notification } = require("electron");
 \t\tif (!Notification || !Notification.isSupported()) return;
 \t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");
 \t\tconst desc = formatCallDesc(state);
 \t\tconst actionHint = locale === "en" ? "Click to open call window" : "Nhấn để mở cửa sổ nghe máy";
+\t\tlet prefix = "";
+\t\tif (callDecision && callDecision.isRepeatBreakthrough) prefix = locale === "en" ? "[Repeat Urgent] " : "[Gọi lặp khẩn] ";
+\t\telse if (callDecision && callDecision.priority === "vip") prefix = "[VIP] ";
+\t\tconst titlePrefix = locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ";
 \t\tconst notif = new Notification({
-\t\t\ttitle: (locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ") + caller,
+\t\t\ttitle: `${prefix}${titlePrefix}${caller}`,
 \t\t\tbody: `${desc} · ${actionHint}`,
 \t\t\ticon: resolveBrandIcon(assetsDir),
 \t\t\turgency: "critical",
@@ -227,7 +302,10 @@ function showIncomingOsNotification(state, assetsDir) {
 \t} catch (_) {}
 }
 function notifyMissed(state, assetsDir) {
-\tplayNotifySound();
+\tconst decision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateMissedCall === "function"
+\t\t? global.__uzaloAttention.evaluateMissedCall(state)
+\t\t: { allowVisual: true, allowSound: true, allowFlash: true };
+\tif (decision.allowSound) playNotifySound();
 \ttry {
 \t\tconst { BrowserWindow, Notification } = require("electron");
 \t\tconst mw = BrowserWindow.getAllWindows().find((w) => {
@@ -235,8 +313,8 @@ function notifyMissed(state, assetsDir) {
 \t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";
 \t\t\treturn title !== "Shared Worker" && title !== "SQLite";
 \t\t});
-\t\tif (mw && !mw.isFocused()) mw.flashFrame(true);
-\t\tif (!Notification || !Notification.isSupported()) return;
+\t\tif (decision.allowFlash && mw && !mw.isFocused()) mw.flashFrame(true);
+\t\tif (!decision.allowVisual || !Notification || !Notification.isSupported()) return;
 \t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");
 \t\tconst isVideo = Boolean(state && state.video);
 \t\tconst body = locale === "en"
@@ -247,7 +325,7 @@ function notifyMissed(state, assetsDir) {
 \t\t\tbody,
 \t\t\ticon: resolveBrandIcon(assetsDir),
 \t\t\turgency: "normal",
-\t\t\tsilent: false
+\t\t\tsilent: true
 \t\t});
 \t\tmissedNotifs.add(notif);
 \t\tnotif.on("click", () => {
@@ -267,6 +345,33 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
         _INCOMING_HELPERS,
     ),
     (
+        "\tif (win && !win.isDestroyed()) {\n"
+        "\t\twin.setBounds(place(state));\n"
+        '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+        "\t\treturn;\n"
+        "\t}\n"
+        "\tready = false;",
+        "\tif (silentIncoming) {\n"
+        "\t\tsilentIncoming = state;\n"
+        "\t\treturn;\n"
+        "\t}\n"
+        "\tif (win && !win.isDestroyed()) {\n"
+        "\t\twin.setBounds(place(state));\n"
+        '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+        "\t\treturn;\n"
+        "\t}\n"
+        "\tconst decision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === \"function\"\n"
+        "\t\t? global.__uzaloAttention.evaluateIncomingCall(state)\n"
+        '\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false };\n'
+        "\tcurrentCallDecision = decision;\n"
+        '\tif (decision.action === "silent") {\n'
+        "\t\tsilentIncoming = state;\n"
+        "\t\treturn;\n"
+        "\t}\n"
+        "\tsilentIncoming = null;\n"
+        "\tready = false;",
+    ),
+    (
         '\t\tshow: false,\n\t\ttitle: "Zalo: " + translate("incoming"),',
         '\t\ticon: resolveBrandIcon(assetsDir),\n\t\tshow: false,\n\t\ttitle: "UZalo: " + translate("incoming"),',
     ),
@@ -278,12 +383,20 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\tnotice.moveTop();\n"
         "\t\tnotice.flashFrame(true);\n"
         "\t});",
-        "\t\tnotice.show();\n"
-        '\t\tnotice.setAlwaysOnTop(true, "screen-saver");\n'
-        "\t\tnotice.moveTop();\n"
-        "\t\tnotice.focus();\n"
-        "\t\tnotice.flashFrame(true);\n"
-        "\t\tshowIncomingOsNotification(pending || state, assetsDir);\n"
+        "\t\tconst action = currentCallDecision ? currentCallDecision.action : \"calm\";\n"
+        '\t\tif (action === "active") {\n'
+        "\t\t\tnotice.show();\n"
+        '\t\t\tnotice.setAlwaysOnTop(true, "screen-saver");\n'
+        "\t\t\tnotice.moveTop();\n"
+        "\t\t\tnotice.focus();\n"
+        "\t\t\tnotice.flashFrame(true);\n"
+        "\t\t} else {\n"
+        "\t\t\tnotice.showInactive();\n"
+        '\t\t\tnotice.setAlwaysOnTop(true, "screen-saver");\n'
+        "\t\t\tnotice.moveTop();\n"
+        '\t\t\tif (currentCallDecision && (currentCallDecision.priority === "vip" || currentCallDecision.priority === "critical")) notice.flashFrame(true);\n'
+        "\t\t}\n"
+        "\t\tshowIncomingOsNotification(pending || state, assetsDir, currentCallDecision);\n"
         "\t});",
     ),
     (
@@ -293,21 +406,26 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\tif (win !== notice) return;",
         '\tnotice.on("close", () => {\n'
         "\t\tcloseIncomingOsNotification();\n"
+        "\t\tcurrentCallDecision = null;\n"
         "\t\t// The engine-driven close() clears `win` first; reaching here with the\n"
         "\t\t// notice still current means the user closed it, which declines the call.\n"
         "\t\tif (win !== notice) return;",
     ),
     (
         '\tnotice.on("closed", () => {\n\t\tif (win !== notice) return;',
-        '\tnotice.on("closed", () => {\n\t\tcloseIncomingOsNotification();\n\t\tif (win !== notice) return;',
+        '\tnotice.on("closed", () => {\n\t\tcloseIncomingOsNotification();\n\t\tcurrentCallDecision = null;\n\t\tif (win !== notice) return;',
     ),
     (
         "function close() {",
-        "function close() {\n\tcloseIncomingOsNotification();",
+        "function close() {\n\tsilentIncoming = null;\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();",
     ),
     (
         '\t\twin.setTitle("Zalo: " + translate("incoming"));',
         '\t\twin.setTitle("UZalo: " + translate("incoming"));',
+    ),
+    (
+        "function isOpen() {\n\treturn !!(win && !win.isDestroyed());\n}",
+        "function isOpen() {\n\treturn !!(silentIncoming || (win && !win.isDestroyed()));\n}",
     ),
     (
         "\tsetLocale,\n\tsetOnUserClose\n};",
@@ -353,7 +471,7 @@ _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t\treturn;\n"
         "\t\t}\n"
         "\t\tif (incoming.isOpen()) {\n"
-        "\t\t\tconst missed = m.phase === \"ended\" && !incomingDismissedByUser ? lastIncomingState : null;\n"
+        '\t\t\tconst missed = m.phase === "ended" && !incomingDismissedByUser ? lastIncomingState : null;\n'
         "\t\t\tlastIncomingState = null;\n"
         "\t\t\tincomingDismissedByUser = false;\n"
         "\t\t\tincoming.close();\n"
@@ -410,6 +528,10 @@ _MAIN_DIST_HELPERS = """  let _desktopFiles = null;
   }
   global.__uzaloPlayNotifySound = () => {
     if (process.platform !== 'linux') return;
+    if (global.__uzaloAttention && typeof global.__uzaloAttention.playNotifySound === 'function') {
+      global.__uzaloAttention.playNotifySound();
+      return;
+    }
     const now = Date.now();
     if (now - _uzaloLastSoundAt < 600) return;
     _uzaloLastSoundAt = now;
@@ -439,6 +561,39 @@ _MAIN_DIST_HELPERS = """  let _desktopFiles = null;
     } catch (_) {}
   };"""
 
+_MAIN_DIST_CREATE_NOTIF_OLD = (
+    'const{body:r,icon:i,tag:a,silent:s}=n;if(a){const e=Ci.get(a);e&&Mi(e)}'
+    'const c=Oi.createNotiId(),l=await Oi.resolveIcon(i)||"",'
+    'u=new o.Notification({title:t,body:r,icon:l,silent:s});'
+    'return u.on("click",()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}),'
+    'u.on("show",()=>{Oi.sendIpcToRenderer(wi.ON_SHOW,Pi(c,a))}),'
+    'u.on("failed",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a,!0)),Li(Ci,Di,Ni,c))}),'
+    'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
+    '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c'
+)
+
+_MAIN_DIST_CREATE_NOTIF_NEW = (
+    'const{body:r,icon:i,tag:a,silent:s}=n;'
+    'const _uAtt="linux"===process.platform&&global.__uzaloAttention&&"function"==typeof global.__uzaloAttention.evaluateMessage'
+    '?global.__uzaloAttention.evaluateMessage({title:t,body:r,tag:a,silent:!!s}):null;'
+    'if(_uAtt&&!_uAtt.allowVisual)return Oi.createNotiId();'
+    'if(a){const e=Ci.get(a);e&&Mi(e)}'
+    'const c=Oi.createNotiId(),l=await Oi.resolveIcon(i)||"",'
+    '_uTitle=_uAtt?_uAtt.displayTitle:t,'
+    '_uBody=_uAtt?_uAtt.displayBody:r,'
+    '_uUrgency=_uAtt&&_uAtt.urgent?"critical":"normal",'
+    '_uSound=_uAtt?_uAtt.allowSound:!s,'
+    '_uFlash=_uAtt?_uAtt.allowFlash:!0,'
+    'u=new o.Notification({title:_uTitle,body:_uBody,icon:l,silent:!0,urgency:_uUrgency});'
+    'return u.on("click",()=>{if("function"==typeof global.__uzaloFocusMainWindow)global.__uzaloFocusMainWindow();Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}),'
+    'u.on("show",()=>{Oi.sendIpcToRenderer(wi.ON_SHOW,Pi(c,a))}),'
+    'u.on("failed",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a,!0)),Li(Ci,Di,Ni,c))}),'
+    'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
+    '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),'
+    '("linux"===process.platform&&(_uSound&&"function"==typeof global.__uzaloPlayNotifySound&&global.__uzaloPlayNotifySound(),'
+    '_uFlash&&"function"==typeof global.__uzaloFlashMainWindow&&global.__uzaloFlashMainWindow()),u.show()),c'
+)
+
 _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "  let _desktopFiles = null;",
@@ -449,18 +604,32 @@ _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
         "app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'uzalo.desktop');",
     ),
     (
-        'u=new o.Notification({title:t,body:r,icon:l,silent:s});return u.on("click",()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))})',
-        'u=new o.Notification({title:t,body:r,icon:l,silent:s});return u.on("click",()=>{if("function"==typeof global.__uzaloFocusMainWindow)global.__uzaloFocusMainWindow();Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))})',
-    ),
-    (
-        "u.show(),c",
-        '("linux"===process.platform&&(!s&&"function"==typeof global.__uzaloPlayNotifySound&&global.__uzaloPlayNotifySound(),"function"==typeof global.__uzaloFlashMainWindow&&global.__uzaloFlashMainWindow()),u.show()),c',
+        _MAIN_DIST_CREATE_NOTIF_OLD,
+        _MAIN_DIST_CREATE_NOTIF_NEW,
     ),
     (
         "function en(e,t=!1){if(e){",
         'function en(e,t=!1){if(e){if("linux"===process.platform){if(!e.isDestroyed()){if(e.isMinimized())e.restore();if(!e.isVisible())e.show();e.focus();if("function"==typeof e.moveTop)e.moveTop();}return;}',
     ),
 )
+
+_PRELOAD_ATTENTION_BRIDGE = """
+
+;/* uzalo-attention-bridge */
+(() => {
+  const { contextBridge, ipcRenderer } = require('electron');
+  const api = Object.freeze({
+    evaluateV1Notification(payload) {
+      return ipcRenderer.sendSync('uzalo-attention:v1-notify', payload || {});
+    }
+  });
+  if (process.contextIsolated) {
+    contextBridge.exposeInMainWorld('__uzaloAttentionBridge', api);
+  } else if (typeof window !== 'undefined') {
+    window.__uzaloAttentionBridge = api;
+  }
+})();
+"""
 
 
 def _is_pair_applied(text: str, old: str, new: str) -> bool:
@@ -513,8 +682,22 @@ def patch_zcall_call_js(source: str) -> tuple[str, bool]:
 
 
 def patch_build_main_js(source: str) -> tuple[str, bool]:
-    """Set UZalo CHROME_DESKTOP fallback and tray tooltip while preserving Zalo app.setName."""
+    """Load uzalo-attention, set UZalo CHROME_DESKTOP fallback/tooltip, and keep Zalo appName."""
     return _apply_exact_replacements(source, _BUILD_MAIN_PAIRS, "build/main.js")
+
+
+def patch_tray_menu_js(source: str) -> tuple[str, bool]:
+    """Splice Attention profile/snooze/glance items into Electron tray menu template."""
+    return _apply_exact_replacements(
+        source, _TRAY_MENU_PAIRS, "build/plugins/tray-menu/index.js"
+    )
+
+
+def patch_tray_menu_locale_json(source: str) -> tuple[str, bool]:
+    """Update tray menu show/hide branding from Zalo to UZalo."""
+    return _apply_exact_replacements(
+        source, _TRAY_MENU_LOCALE_PAIRS, "build/plugins/tray-menu/locale.json"
+    )
 
 
 def patch_launcher_badge_js(source: str) -> tuple[str, bool]:
@@ -532,7 +715,7 @@ def patch_tray_badge_js(source: str) -> tuple[str, bool]:
 
 
 def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
-    """Focus incoming call popup, emit critical OS notifications, and alert missed calls."""
+    """Apply Attention policy to incoming/missed calls, calm popup focus, and OS notifications."""
     return _apply_exact_replacements(
         source, _ZCALL_INCOMING_PAIRS, "build/plugins/zcall/incoming.js"
     )
@@ -546,10 +729,19 @@ def patch_zcall_window_js(source: str) -> tuple[str, bool]:
 
 
 def patch_main_dist_js(source: str) -> tuple[str, bool]:
-    """Bind uzalo.desktop, restore window on notification click, and add Linux notify sound."""
+    """Bind uzalo.desktop, filter V2 notifications via Attention, and restore window on click."""
     return _apply_exact_replacements(
         source, _MAIN_DIST_PAIRS, "app/main-dist/main.js"
     )
+
+
+def patch_preload_render_js(source: str) -> tuple[str, bool]:
+    """Expose window.__uzaloAttentionBridge safely across contextIsolation boundaries."""
+    if "/* uzalo-attention-bridge */" in source:
+        return source, False
+    if "zalo-language-main-transport" not in source and "contextBridge" not in source:
+        raise ValueError("Unable to locate preload contextBridge anchor in preload-render.js")
+    return source + _PRELOAD_ATTENTION_BRIDGE, True
 
 
 def _atomic_write_chunks(
@@ -695,8 +887,17 @@ def _wrap_text_transform(
 
 
 def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[str]:
-    """Apply runtime fixes to extracted UZalo Desktop ASAR and main-dist bundles."""
+    """Install uzalo-attention.js and patch extracted UZalo Desktop ASAR/main-dist bundles."""
     patched: list[str] = []
+
+    attention_dst = appdir / "app" / "uzalo-attention.js"
+    if _RUNTIME_ATTENTION_SRC.is_file() and (appdir / "app").is_dir():
+        src_bytes = _RUNTIME_ATTENTION_SRC.read_bytes()
+        dst_bytes = attention_dst.read_bytes() if attention_dst.is_file() else b""
+        if dst_bytes != src_bytes:
+            _atomic_write_bytes(attention_dst, src_bytes)
+            patched.append("app/uzalo-attention.js")
+
     asar_path = appdir / "resources" / "app.asar"
     if asar_path.is_file():
         patched.extend(
@@ -704,6 +905,12 @@ def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[st
                 asar_path,
                 {
                     "build/main.js": _wrap_text_transform(patch_build_main_js),
+                    "build/plugins/tray-menu/index.js": _wrap_text_transform(
+                        patch_tray_menu_js
+                    ),
+                    "build/plugins/tray-menu/locale.json": _wrap_text_transform(
+                        patch_tray_menu_locale_json
+                    ),
                     "build/plugins/launcher-badge/index.js": _wrap_text_transform(
                         patch_launcher_badge_js
                     ),
@@ -731,5 +938,14 @@ def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[st
         if main_changed:
             _atomic_write_bytes(main_dist_path, updated_main.encode("utf-8"))
             patched.append("app/main-dist/main.js")
+
+    preload_path = appdir / "app" / "main-dist" / "preload-render.js"
+    if preload_path.is_file():
+        updated_preload, preload_changed = patch_preload_render_js(
+            preload_path.read_text(encoding="utf-8")
+        )
+        if preload_changed:
+            _atomic_write_bytes(preload_path, updated_preload.encode("utf-8"))
+            patched.append("app/main-dist/preload-render.js")
 
     return patched

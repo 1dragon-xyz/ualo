@@ -11,20 +11,30 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 from uzalo import __version__
-from uzalo.app import _resolve_desktop_launch
+from uzalo.app import _apply_mode_cli, _apply_snooze_cli, _resolve_desktop_launch
 from uzalo.assets import (
     DESKTOP_ICON_TARGETS,
     ICON_SVG,
     apply_desktop_brand_icons,
     ensure_icons,
 )
+from uzalo.attention import (
+    AttentionEngine,
+    InboxStore,
+    next_checkin_epoch,
+    normalize_match_text,
+    parse_checkin_times,
+    parse_csv_terms,
+)
 from uzalo.config import (
     APP_NAME,
     PRG_NAME,
+    AttentionSettings,
     SettingsStore,
     is_allowed_zalo_host,
     is_safe_external_url,
@@ -36,11 +46,15 @@ from uzalo.desktop_patches import (
     patch_build_main_js,
     patch_launcher_badge_js,
     patch_main_dist_js,
+    patch_preload_render_js,
     patch_tray_badge_js,
+    patch_tray_menu_js,
+    patch_tray_menu_locale_json,
     patch_zcall_call_js,
     patch_zcall_incoming_js,
     patch_zcall_window_js,
 )
+from uzalo.ui_attention import run_attention_ui_smoke_test
 
 
 class CoreHelpersTest(unittest.TestCase):
@@ -357,13 +371,27 @@ class CoreHelpersTest(unittest.TestCase):
 
     def test_patch_build_main_js_preserves_app_name_and_is_idempotent(self) -> None:
         sample = (
+            'const path = require("path");\n'
+            'const fs = require("fs");\n'
+            'const appDir = fs.existsSync(path.join(__dirname, "..", "app")) ? path.join(__dirname, "..", "app") : path.join(path.dirname(process.execPath), "app");\n'
             'app.setName("Zalo");\n'
             'if (!process.env.CHROME_DESKTOP) {\n'
             '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : "zalo.desktop";\n'
             '}\n'
+            'function updateTrayVisibilityMenu() {\n'
+            '\tconst contextMenu = Menu.buildFromTemplate(buildTrayMenuTemplate({\n'
+            '\t\tlocale: trayLocale,\n'
+            '\t}));\n'
+            '}\n'
+            'app.on("second-instance", () => {\n'
+            '\tstartHidden.release();\n'
+            '});\n'
+            'app.on("browser-window-created", () => {});\n'
             'app.once("ready", () => {\n'
             '\t\t\ttray = new Tray(iconPath);\n'
             '\t\t\ttray.setToolTip("Zalo");\n'
+            '\tupdateTrayVisibilityMenu();\n'
+            '\tzcall.start({});\n'
             '});\n'
         )
         patched, changed = patch_build_main_js(sample)
@@ -371,6 +399,9 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn('app.setName("Zalo");', patched)
         self.assertIn('(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop")', patched)
         self.assertIn('tray.setToolTip("UZalo");', patched)
+        self.assertIn('uzalo-attention.js', patched)
+        self.assertIn('uzaloAttention.getTrayMenuItems', patched)
+        self.assertIn('showMainWindow();', patched)
 
         patched_again, changed_again = patch_build_main_js(patched)
         self.assertFalse(changed_again)
@@ -378,6 +409,35 @@ class CoreHelpersTest(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             patch_build_main_js('app.setName("Zalo");')
+
+    def test_patch_tray_menu_and_preload_are_idempotent(self) -> None:
+        menu_sample = (
+            "function buildTrayMenuTemplate({ locale, visible, devModeItems = [], onToggleVisibility, onQuit } = {}) {\n"
+            "\treturn [\n"
+            "\t\t{ label: visible ? t('hide') : t('show') },\n"
+            "\t\t...devModeItems,\n"
+            "\t\t{ label: t('quit') }\n"
+            "\t];\n"
+            "}\n"
+        )
+        patched_menu, ch_m = patch_tray_menu_js(menu_sample)
+        self.assertTrue(ch_m)
+        self.assertIn("attentionItems = []", patched_menu)
+        self.assertFalse(patch_tray_menu_js(patched_menu)[1])
+
+        locale_sample = '{"tray-menu.show":{"vi":"Mở Zalo","en":"Open Zalo"},"tray-menu.hide":{"vi":"Ẩn Zalo","en":"Hide Zalo"}}'
+        patched_loc, ch_l = patch_tray_menu_locale_json(locale_sample)
+        self.assertTrue(ch_l)
+        self.assertIn('"Mở UZalo"', patched_loc)
+        self.assertIn('"Hide UZalo"', patched_loc)
+        self.assertFalse(patch_tray_menu_locale_json(patched_loc)[1])
+
+        preload_sample = "/* zalo-language-main-transport */\nconsole.log('ok');\n"
+        patched_pre, ch_p = patch_preload_render_js(preload_sample)
+        self.assertTrue(ch_p)
+        self.assertIn("__uzaloAttentionBridge", patched_pre)
+        self.assertIn("uzalo-attention:v1-notify", patched_pre)
+        self.assertFalse(patch_preload_render_js(patched_pre)[1])
 
     def test_patch_launcher_badge_js_and_no_recursion_via_node(self) -> None:
         sample = (
@@ -478,9 +538,16 @@ class CoreHelpersTest(unittest.TestCase):
             '"use strict";\n'
             'const path = require("path");\n'
             'const translate = (k) => k;\n'
-            'let win = null, ready = false, pending = null, onUserClose = null, locale = "vi";\n'
+            'let win = null;\n'
+            'let ready = false, pending = null, onUserClose = null, locale = "vi";\n'
             'function show(state, assetsDir) {\n'
             '\tconst { BrowserWindow } = require("electron");\n'
+            '\tif (win && !win.isDestroyed()) {\n'
+            '\t\twin.setBounds(place(state));\n'
+            '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+            '\t\treturn;\n'
+            '\t}\n'
+            '\tready = false;\n'
             '\tconst notice = win = new BrowserWindow({\n'
             '\t\tshow: false,\n'
             '\t\ttitle: "Zalo: " + translate("incoming"),\n'
@@ -509,6 +576,9 @@ class CoreHelpersTest(unittest.TestCase):
             '\t\twin.setTitle("Zalo: " + translate("incoming"));\n'
             '\t}\n'
             '}\n'
+            'function isOpen() {\n'
+            '\treturn !!(win && !win.isDestroyed());\n'
+            '}\n'
             'module.exports = {\n'
             '\tshow,\n'
             '\tclose,\n'
@@ -519,6 +589,9 @@ class CoreHelpersTest(unittest.TestCase):
         )
         patched_inc, ch_inc = patch_zcall_incoming_js(incoming_sample)
         self.assertTrue(ch_inc)
+        self.assertIn("evaluateIncomingCall", patched_inc)
+        self.assertIn("silentIncoming", patched_inc)
+        self.assertIn("notice.showInactive();", patched_inc)
         self.assertIn("notice.show();", patched_inc)
         self.assertIn("notice.focus();", patched_inc)
         self.assertIn('urgency: "critical"', patched_inc)
@@ -625,7 +698,15 @@ class CoreHelpersTest(unittest.TestCase):
             "// ZALO LINUX MAIN BADGE IPC END\n"
             'const req1 = \'if("darwin"!==process.platform){this.isAppSigned=!1;return!1;}\';\n'
             "const req2 = 'process.env.TMPDIR';\n"
-            'const ki={createNotification:async(e,t,n={})=>{const{body:r,icon:i,tag:a,silent:s}=n;u=new o.Notification({title:t,body:r,icon:l,silent:s});return u.on("click",()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}),u.show(),c}};\n'
+            'const ki={createNotification:async(e,t,n={})=>{'
+            'const{body:r,icon:i,tag:a,silent:s}=n;if(a){const e=Ci.get(a);e&&Mi(e)}'
+            'const c=Oi.createNotiId(),l=await Oi.resolveIcon(i)||"",'
+            'u=new o.Notification({title:t,body:r,icon:l,silent:s});'
+            'return u.on("click",()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}),'
+            'u.on("show",()=>{Oi.sendIpcToRenderer(wi.ON_SHOW,Pi(c,a))}),'
+            'u.on("failed",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a,!0)),Li(Ci,Di,Ni,c))}),'
+            'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
+            '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c}};\n'
             "function en(e,t=!1){if(e){e.show();}}\n"
         )
         patched, changed = patch_main_dist_js(sample)
@@ -635,6 +716,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn("app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'uzalo.desktop');", patched)
         self.assertIn("global.__uzaloPlayNotifySound", patched)
         self.assertIn("global.__uzaloFocusMainWindow", patched)
+        self.assertIn("global.__uzaloAttention", patched)
         self.assertIn('"linux"===process.platform', patched)
 
         patched_again, changed_again = patch_main_dist_js(patched)
@@ -643,6 +725,167 @@ class CoreHelpersTest(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             patch_main_dist_js("function broken() {}")
+
+    def test_attention_settings_upgrade_and_normalization(self) -> None:
+        self.assertEqual(normalize_match_text("  Sếp Đặng   Thuỳ  "), "sep dang thuy")
+        self.assertEqual(parse_csv_terms("Sếp An, , sếp an, Mẹ\nAnh"), ["Sếp An", "Mẹ", "Anh"])
+        self.assertEqual(parse_checkin_times("17:30, bad, 09:05, 11:30, 17:30"), ["09:05", "11:30", "17:30"])
+
+        att = AttentionSettings.from_dict({"mode": "invalid", "active_coalesce_sec": 999, "vip_contacts": ["VIP A", "vip a"]})
+        self.assertEqual(att.mode, "calm")
+        self.assertEqual(att.active_coalesce_sec, 120)
+        self.assertEqual(att.vip_contacts, ["VIP A"])
+
+        now = datetime(2026, 12, 15, 14, 0, 0)
+        self.assertEqual(
+            datetime.fromtimestamp(next_checkin_epoch(["11:30", "15:00"], now)).strftime("%Y-%m-%d %H:%M"),
+            "2026-12-15 15:00",
+        )
+
+    def test_attention_engine_profiles_coalescing_breakthrough_and_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            store = SettingsStore(config_dir=tmp_path / "cfg")
+            inbox = InboxStore(path=tmp_path / "inbox.json")
+            engine = AttentionEngine(store, inbox)
+
+            # Active mode coalesces bursts cleanly and honors 8s sound cooldown
+            store.settings.attention.mode = "active"
+            store.settings.attention.vip_contacts = ["Sếp An"]
+            store.save()
+
+            d1 = engine.evaluate_message("Lan", "Tin 1", now_ts=1000)
+            self.assertTrue(d1.allow_visual and d1.allow_sound and d1.allow_flash)
+            d2 = engine.evaluate_message("Lan", "Tin 2", now_ts=1002)
+            self.assertFalse(d2.allow_visual or d2.allow_sound)
+            self.assertEqual(d2.coalesced_count, 2)
+            d_other = engine.evaluate_message("Minh", "Chào", now_ts=1004)
+            self.assertTrue(d_other.allow_visual and d_other.allow_flash)
+            self.assertFalse(d_other.allow_sound)  # global 8s cooldown
+            d3 = engine.evaluate_message("Lan", "Tin 3", now_ts=1012)
+            self.assertTrue(d3.allow_visual and d3.allow_sound)
+            self.assertIn("(3 tin)", d3.display_title)
+
+            # Calm mode keeps calls non-focus-stealing and suppresses flash for normal chat
+            store.settings.attention.mode = "calm"
+            store.save()
+            self.assertEqual(engine.evaluate_incoming_call("Minh", now_ts=1020).action, "calm")
+            d_calm = engine.evaluate_message("Hoa", "Hello", now_ts=1030)
+            self.assertTrue(d_calm.allow_visual)
+            self.assertFalse(d_calm.allow_flash)
+
+            # Deep focus holds routine chat/1st call silently, passes VIP, urgent keywords & 2nd repeat call
+            store.settings.attention.mode = "deep_focus"
+            store.save()
+            d_quiet = engine.evaluate_message("Bình", "Tối đi ăn nhé", now_ts=2000)
+            self.assertFalse(d_quiet.allow_visual or d_quiet.allow_sound)
+            self.assertTrue(d_quiet.queued_for_digest)
+
+            d_vip = engine.evaluate_message("sếp an", "Xem giúp file", now_ts=2001)
+            self.assertTrue(d_vip.allow_visual and d_vip.allow_sound and d_vip.allow_flash)
+            self.assertEqual(d_vip.priority, "vip")
+
+            d_urgent = engine.evaluate_message("Bình", "Việc GẤP cần ký ngay", now_ts=2002)
+            self.assertTrue(d_urgent.allow_visual and d_urgent.allow_sound and d_urgent.urgent)
+            self.assertEqual(d_urgent.priority, "critical")
+
+            c1 = engine.evaluate_incoming_call("Nam", now_ts=2010)
+            self.assertEqual(c1.action, "silent")
+            m1 = engine.evaluate_missed_call("Nam", video=True, now_ts=2015)
+            self.assertFalse(m1.allow_visual)
+            c2 = engine.evaluate_incoming_call("Nam", now_ts=2060)  # 2nd call within 180s
+            self.assertEqual(c2.action, "calm")
+            self.assertTrue(c2.is_repeat_breakthrough)
+
+            # Priority ordering: critical -> missed_call -> vip -> normal
+            items = inbox.list_items()
+            self.assertGreaterEqual(len(items), 4)
+            self.assertEqual(items[0]["priority"], "critical")
+            inbox_mode = stat.S_IMODE(inbox.path.stat().st_mode)
+            self.assertEqual(inbox_mode, 0o600)
+
+            # Digest fires once at matching HH:MM and skips duplicates in same slot
+            slot_dt = datetime(2026, 12, 15, 11, 30, 5)
+            dig1 = engine.check_due_digest(slot_dt)
+            self.assertIsNotNone(dig1)
+            self.assertIn("11:30", dig1.title)  # type: ignore[union-attr]
+            self.assertIsNone(engine.check_due_digest(slot_dt))
+
+            # Snooze mode forces deep_focus even when configured mode is active
+            store.settings.attention.mode = "active"
+            store.settings.attention.snooze_until = 5000
+            store.save()
+            self.assertEqual(engine.effective_mode(4900), ("deep_focus", True))
+
+    def test_attention_cli_and_gtk_ui_smoke(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "cfg"
+            inbox_path = Path(tmp) / "inbox.json"
+            self.assertEqual(_apply_mode_cli("deep_focus", config_dir=cfg_dir), 0)
+            self.assertEqual(SettingsStore(config_dir=cfg_dir).settings.attention.mode, "deep_focus")
+            self.assertEqual(_apply_snooze_cli(30, config_dir=cfg_dir), 0)
+            self.assertGreater(SettingsStore(config_dir=cfg_dir).settings.attention.snooze_until, 0)
+            self.assertEqual(_apply_snooze_cli(0, config_dir=cfg_dir), 0)
+            self.assertEqual(SettingsStore(config_dir=cfg_dir).settings.attention.snooze_until, 0)
+            self.assertTrue(
+                run_attention_ui_smoke_test(config_dir=cfg_dir, inbox_path=inbox_path)
+            )
+
+    def test_runtime_uzalo_attention_js_node_behavior(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+        js_path = Path(__file__).resolve().parent.parent / "uzalo" / "runtime" / "uzalo_attention.js"
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = f"""
+            const assert = require('assert');
+            const path = require('path');
+            const {{ createAttentionController }} = require({json.dumps(str(js_path))});
+            let clock = 1000;
+            const sounds = [];
+            const ctrl = createAttentionController({{
+              settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
+              inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
+              nowFn: () => clock,
+              allowSoundOnNonLinux: true,
+              execFileFn: (file, args, _o, cb) => {{ sounds.push([file, args]); cb && cb(null); }}
+            }});
+            // Default calm: coalesces 15s, no flash on normal
+            const r1 = ctrl.evaluateMessage({{ title: 'An', body: 'Hello 1' }});
+            assert.strictEqual(r1.allowVisual, true);
+            assert.strictEqual(r1.allowSound, true);
+            assert.strictEqual(r1.allowFlash, false);
+            clock += 3;
+            const r2 = ctrl.evaluateMessage({{ title: 'An', body: 'Hello 2' }});
+            assert.strictEqual(r2.allowVisual, false);
+            assert.strictEqual(r2.allowSound, false);
+            assert.strictEqual(r2.coalescedCount, 2);
+
+            // Switch to deep_focus, normal call silent, 2nd repeat call breaks through as calm
+            ctrl.setMode('deep_focus');
+            assert.strictEqual(ctrl.evaluateMessage({{ title: 'Bình', body: 'Ngủ chưa' }}).allowVisual, false);
+            assert.strictEqual(ctrl.evaluateMessage({{ title: 'Bình', body: 'Gửi GẤP hộ anh' }}).urgent, true);
+            assert.strictEqual(ctrl.evaluateIncomingCall({{ name: 'Khách' }}).action, 'silent');
+            assert.strictEqual(ctrl.evaluateMissedCall({{ name: 'Khách', video: false }}).allowVisual, false);
+            clock += 45;
+            const c2 = ctrl.evaluateIncomingCall({{ name: 'Khách' }});
+            assert.strictEqual(c2.action, 'calm');
+            assert.strictEqual(c2.isRepeatBreakthrough, true);
+
+            const menu = ctrl.getTrayMenuItems({{}});
+            assert.ok(menu[0].label.includes('Quick Glance'));
+            ctrl.playNotifySound();
+            assert.strictEqual(sounds.length, 1);
+
+            const digestDt = new Date(2026, 11, 15, 11, 30, 0);
+            const dig = ctrl.checkDueDigest(digestDt);
+            assert.ok(dig && dig.title.includes('11:30'));
+            assert.strictEqual(ctrl.checkDueDigest(digestDt), null);
+            """
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import json
 import os
 import re
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -25,6 +25,10 @@ ALLOWED_ZALO_DOMAINS: tuple[str, ...] = (
 CONFIG_DIR = Path.home() / ".config" / "uzalo"
 DATA_DIR = Path.home() / ".local" / "share" / "uzalo"
 CACHE_DIR = Path.home() / ".cache" / "uzalo"
+ATTENTION_INBOX_PATH = DATA_DIR / "attention-inbox.json"
+
+ATTENTION_MODES: tuple[str, ...] = ("active", "calm", "deep_focus")
+_TIME_HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 DESKTOP_DIR = DATA_DIR / "desktop"
 DESKTOP_APPIMAGE_PATH = DESKTOP_DIR / "Zalo.AppImage"
@@ -80,6 +84,139 @@ def get_downloads_dir() -> Path:
     return Path.home() / "Downloads"
 
 
+def _sanitize_terms(raw: object, fallback: list[str]) -> list[str]:
+    if not isinstance(raw, list):
+        return list(fallback)
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        term = " ".join(item.strip().split())
+        if not term or len(term) > 80:
+            continue
+        lowered = term.casefold()
+        if lowered in seen:
+            continue
+        seen.add(lowered)
+        cleaned.append(term)
+        if len(cleaned) >= 50:
+            break
+    return cleaned
+
+
+def _sanitize_checkin_times(raw: object, fallback: list[str]) -> list[str]:
+    if not isinstance(raw, list):
+        return list(fallback)
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        candidate = item.strip()
+        if _TIME_HHMM_RE.match(candidate) and candidate not in seen:
+            seen.add(candidate)
+            cleaned.append(candidate)
+    if not cleaned:
+        return list(fallback)
+    cleaned.sort()
+    return cleaned[:12]
+
+
+def _clamp_int(raw: object, fallback: int, minimum: int, maximum: int) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return fallback
+    return max(minimum, min(maximum, int(raw)))
+
+
+def _read_bool(raw: dict[str, object], key: str, fallback: bool) -> bool:
+    val = raw.get(key, fallback)
+    return val if isinstance(val, bool) else fallback
+
+
+@dataclass
+class AttentionSettings:
+    """User preferences governing focus modes, anti-spam, breakthroughs, and digests."""
+
+    mode: str = "calm"
+    snooze_until: int = 0
+    active_coalesce_sec: int = 10
+    active_sound_cooldown_sec: int = 8
+    calm_coalesce_sec: int = 15
+    calm_sound_cooldown_sec: int = 15
+    calm_call_no_focus_steal: bool = True
+    vip_contacts: list[str] = field(default_factory=list)
+    urgent_keywords: list[str] = field(
+        default_factory=lambda: ["gấp", "khẩn", "urgent", "asap", "gọi ngay"]
+    )
+    repeat_call_breakthrough: bool = True
+    repeat_call_window_sec: int = 180
+    digest_enabled: bool = True
+    checkin_times: list[str] = field(
+        default_factory=lambda: ["11:30", "15:00", "17:30"]
+    )
+    last_digest_slot: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: object) -> AttentionSettings:
+        """Create validated AttentionSettings from a parsed JSON dict."""
+        defaults = cls()
+        if not isinstance(raw, dict):
+            return defaults
+
+        mode_raw = raw.get("mode", defaults.mode)
+        mode = mode_raw if mode_raw in ATTENTION_MODES else defaults.mode
+
+        slot_raw = raw.get("last_digest_slot", defaults.last_digest_slot)
+        last_slot = (
+            slot_raw.strip()[:32] if isinstance(slot_raw, str) else defaults.last_digest_slot
+        )
+
+        return cls(
+            mode=mode,
+            snooze_until=_clamp_int(raw.get("snooze_until"), defaults.snooze_until, 0, 2**32),
+            active_coalesce_sec=_clamp_int(
+                raw.get("active_coalesce_sec"), defaults.active_coalesce_sec, 0, 120
+            ),
+            active_sound_cooldown_sec=_clamp_int(
+                raw.get("active_sound_cooldown_sec"),
+                defaults.active_sound_cooldown_sec,
+                0,
+                300,
+            ),
+            calm_coalesce_sec=_clamp_int(
+                raw.get("calm_coalesce_sec"), defaults.calm_coalesce_sec, 0, 300
+            ),
+            calm_sound_cooldown_sec=_clamp_int(
+                raw.get("calm_sound_cooldown_sec"),
+                defaults.calm_sound_cooldown_sec,
+                0,
+                600,
+            ),
+            calm_call_no_focus_steal=_read_bool(
+                raw, "calm_call_no_focus_steal", defaults.calm_call_no_focus_steal
+            ),
+            vip_contacts=_sanitize_terms(raw.get("vip_contacts"), defaults.vip_contacts),
+            urgent_keywords=_sanitize_terms(
+                raw.get("urgent_keywords"), defaults.urgent_keywords
+            ),
+            repeat_call_breakthrough=_read_bool(
+                raw, "repeat_call_breakthrough", defaults.repeat_call_breakthrough
+            ),
+            repeat_call_window_sec=_clamp_int(
+                raw.get("repeat_call_window_sec"),
+                defaults.repeat_call_window_sec,
+                30,
+                900,
+            ),
+            digest_enabled=_read_bool(raw, "digest_enabled", defaults.digest_enabled),
+            checkin_times=_sanitize_checkin_times(
+                raw.get("checkin_times"), defaults.checkin_times
+            ),
+            last_digest_slot=last_slot,
+        )
+
+
 @dataclass
 class AppSettings:
     """Persistent user preferences for UZalo."""
@@ -91,6 +228,7 @@ class AppSettings:
     zoom_level: float = 1.0
     window_width: int = 1080
     window_height: int = 760
+    attention: AttentionSettings = field(default_factory=AttentionSettings)
 
     @classmethod
     def from_dict(cls, raw: object) -> AppSettings:
@@ -99,16 +237,6 @@ class AppSettings:
         if not isinstance(raw, dict):
             return defaults
 
-        def _bool(key: str, fallback: bool) -> bool:
-            val = raw.get(key, fallback)
-            return val if isinstance(val, bool) else fallback
-
-        def _int(key: str, fallback: int, minimum: int, maximum: int) -> int:
-            val = raw.get(key, fallback)
-            if isinstance(val, bool) or not isinstance(val, (int, float)):
-                return fallback
-            return max(minimum, min(maximum, int(val)))
-
         zoom_raw = raw.get("zoom_level", defaults.zoom_level)
         if isinstance(zoom_raw, bool) or not isinstance(zoom_raw, (int, float)):
             zoom = defaults.zoom_level
@@ -116,13 +244,18 @@ class AppSettings:
             zoom = max(0.5, min(2.5, round(float(zoom_raw), 2)))
 
         return cls(
-            lite_mode=_bool("lite_mode", defaults.lite_mode),
-            focus_mode=_bool("focus_mode", defaults.focus_mode),
-            dark_mode=_bool("dark_mode", defaults.dark_mode),
-            close_to_tray=_bool("close_to_tray", defaults.close_to_tray),
+            lite_mode=_read_bool(raw, "lite_mode", defaults.lite_mode),
+            focus_mode=_read_bool(raw, "focus_mode", defaults.focus_mode),
+            dark_mode=_read_bool(raw, "dark_mode", defaults.dark_mode),
+            close_to_tray=_read_bool(raw, "close_to_tray", defaults.close_to_tray),
             zoom_level=zoom,
-            window_width=_int("window_width", defaults.window_width, 400, 4096),
-            window_height=_int("window_height", defaults.window_height, 300, 2160),
+            window_width=_clamp_int(
+                raw.get("window_width"), defaults.window_width, 400, 4096
+            ),
+            window_height=_clamp_int(
+                raw.get("window_height"), defaults.window_height, 300, 2160
+            ),
+            attention=AttentionSettings.from_dict(raw.get("attention")),
         )
 
 
@@ -150,7 +283,15 @@ class SettingsStore:
     def save(self) -> None:
         """Persist current settings atomically with restrictive file permissions."""
         ensure_private_dir(self.config_dir)
-        payload = json.dumps(asdict(self.settings), indent=2, sort_keys=True) + "\n"
+        payload = (
+            json.dumps(
+                asdict(self.settings),
+                indent=2,
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
         fd, tmp_name = tempfile.mkstemp(
             prefix=".settings-", suffix=".tmp", dir=str(self.config_dir)
         )

@@ -17,7 +17,9 @@ from uzalo import __version__
 from uzalo.config import (
     APP_ID,
     APP_NAME,
+    ATTENTION_MODES,
     CACHE_DIR,
+    CONFIG_DIR,
     DATA_DIR,
     DESKTOP_APPDIR_PATH,
     DESKTOP_APPIMAGE_PATH,
@@ -476,6 +478,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
     )
 
     from uzalo.assets import ensure_all_installed_icons
+    from uzalo.attention import AttentionEngine, InboxStore, next_checkin_epoch
     from uzalo.injected import LITE_CSS, build_bridge_js
 
     class UZaloApp(Gtk.Application):
@@ -496,21 +499,28 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._active_notifications: set[object] = set()
 
             self.settings_store: SettingsStore
+            self.attention: AttentionEngine
             self.icons: dict[str, Path] = {}
             self.window: Gtk.ApplicationWindow
             self.header: Gtk.HeaderBar
             self.focus_btn: Gtk.ToggleButton
             self.dark_btn: Gtk.ToggleButton
+            self.mode_btn: Gtk.MenuButton
             self.webview: WebKit2.WebView
             self.indicator: AyatanaAppIndicator3.Indicator | None = None
             self._tray_menu: Gtk.Menu | None = None
             self._focus_menu_item: Gtk.CheckMenuItem | None = None
             self._dark_menu_item: Gtk.CheckMenuItem | None = None
+            self._glance_menu_item: Gtk.MenuItem | None = None
+            self._snooze_menu_item: Gtk.MenuItem | None = None
+            self._snooze_cancel_item: Gtk.MenuItem | None = None
+            self._att_mode_items: dict[str, Gtk.RadioMenuItem] = {}
 
         def do_startup(self) -> None:
             Gtk.Application.do_startup(self)
             ensure_app_dirs()
             self.settings_store = SettingsStore()
+            self.attention = AttentionEngine(self.settings_store, InboxStore())
             self.icons = ensure_all_installed_icons()
             Notify.init(APP_NAME)
 
@@ -523,6 +533,8 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._build_webview()
             self._build_tray()
             self._sync_ui_toggles()
+            self._refresh_attention_ui()
+            GLib.timeout_add_seconds(15, self._on_attention_tick)
 
             # Realize webview before optional hide so initial load connects immediately
             self.window.show_all()
@@ -583,6 +595,36 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             )
             call_btn.connect("clicked", lambda *_: self._switch_to_desktop_call_mode())
             self.header.pack_start(call_btn)
+
+            self.mode_btn = Gtk.MenuButton(label="🌿 Cân bằng")
+            self.mode_btn.set_tooltip_text("Chế độ chú ý, Xem nhanh & Tạm yên lặng")
+            mode_pop = Gtk.Popover()
+            pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            pop_box.set_border_width(8)
+            for mkey, mlabel in (
+                ("active", "⚡ Tương tác nhanh (Active)"),
+                ("calm", "🌿 Cân bằng (Calm)"),
+                ("deep_focus", "🔕 Tập trung sâu (Deep Focus)"),
+            ):
+                b = Gtk.ModelButton(text=mlabel)
+                b.connect("clicked", lambda _w, k=mkey, p=mode_pop: (p.popdown(), self._set_attention_mode(k)))
+                pop_box.pack_start(b, False, False, 0)
+            pop_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+            for s_label, s_mins in (("⏱ Tạm yên lặng 30 phút", 30), ("⏱ Tạm yên lặng 1 giờ", 60), ("⏱ Đến giờ nghỉ kế tiếp", -1), ("✕ Hủy tạm yên lặng", 0)):
+                sb = Gtk.ModelButton(text=s_label)
+                sb.connect("clicked", lambda _w, m=s_mins, p=mode_pop: (p.popdown(), self._snooze_attention(m)))
+                pop_box.pack_start(sb, False, False, 0)
+            pop_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+            gb = Gtk.ModelButton(text="👁 Xem nhanh (Quick Glance)")
+            gb.connect("clicked", lambda _w, p=mode_pop: (p.popdown(), _spawn_attention_ui("glance")))
+            pop_box.pack_start(gb, False, False, 0)
+            setb = Gtk.ModelButton(text="⚙ Cài đặt Tập trung...")
+            setb.connect("clicked", lambda _w, p=mode_pop: (p.popdown(), _spawn_attention_ui("settings")))
+            pop_box.pack_start(setb, False, False, 0)
+            pop_box.show_all()
+            mode_pop.add(pop_box)
+            self.mode_btn.set_popover(mode_pop)
+            self.header.pack_end(self.mode_btn)
 
             reload_btn = Gtk.Button.new_from_icon_name(
                 "view-refresh-symbolic", Gtk.IconSize.BUTTON
@@ -681,6 +723,43 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             toggle_item.connect("activate", lambda *_: self.toggle_window())
             menu.append(toggle_item)
 
+            self._glance_menu_item = Gtk.MenuItem(label="Xem nhanh (Quick Glance)")
+            self._glance_menu_item.connect("activate", lambda *_: _spawn_attention_ui("glance"))
+            menu.append(self._glance_menu_item)
+
+            menu.append(Gtk.SeparatorMenuItem())
+
+            self._att_mode_items = {}
+            group_anchor: Gtk.RadioMenuItem | None = None
+            for mkey, mlabel in (
+                ("active", "⚡ Tương tác nhanh (Active)"),
+                ("calm", "🌿 Cân bằng (Calm)"),
+                ("deep_focus", "🔕 Tập trung sâu (Deep Focus)"),
+            ):
+                ritem = Gtk.RadioMenuItem.new_with_label_from_widget(group_anchor, mlabel)
+                if group_anchor is None:
+                    group_anchor = ritem
+                ritem.connect("toggled", self._on_att_mode_toggled, mkey)
+                menu.append(ritem)
+                self._att_mode_items[mkey] = ritem
+
+            self._snooze_menu_item = Gtk.MenuItem(label="⏱ Tạm yên lặng...")
+            snooze_sub = Gtk.Menu()
+            for slabel, smins in (("30 phút", 30), ("1 giờ", 60), ("Đến giờ nghỉ kế tiếp", -1)):
+                sitem = Gtk.MenuItem(label=slabel)
+                sitem.connect("activate", lambda _w, m=smins: self._snooze_attention(m))
+                snooze_sub.append(sitem)
+            snooze_sub.append(Gtk.SeparatorMenuItem())
+            self._snooze_cancel_item = Gtk.MenuItem(label="Hủy tạm yên lặng")
+            self._snooze_cancel_item.connect("activate", lambda *_: self._snooze_attention(0))
+            snooze_sub.append(self._snooze_cancel_item)
+            self._snooze_menu_item.set_submenu(snooze_sub)
+            menu.append(self._snooze_menu_item)
+
+            att_settings_item = Gtk.MenuItem(label="⚙ Cài đặt Tập trung & Thông báo...")
+            att_settings_item.connect("activate", lambda *_: _spawn_attention_ui("settings"))
+            menu.append(att_settings_item)
+
             menu.append(Gtk.SeparatorMenuItem())
 
             self._focus_menu_item = Gtk.CheckMenuItem(
@@ -723,6 +802,76 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             indicator.set_menu(menu)
             self._tray_menu = menu
             self.indicator = indicator
+
+        def _set_attention_mode(self, mode_key: str) -> None:
+            self.settings_store.load()
+            self.settings.attention.mode = mode_key
+            self.settings.attention.snooze_until = 0
+            self.settings_store.save()
+            self._refresh_attention_ui()
+
+        def _snooze_attention(self, mins: int) -> None:
+            self.settings_store.load()
+            if mins < 0:
+                self.settings.attention.snooze_until = next_checkin_epoch(
+                    self.settings.attention.checkin_times
+                )
+            elif mins == 0:
+                self.settings.attention.snooze_until = 0
+            else:
+                self.settings.attention.snooze_until = int(time.time()) + mins * 60
+            self.settings_store.save()
+            self._refresh_attention_ui()
+
+        def _on_att_mode_toggled(self, item: Gtk.RadioMenuItem, mode_key: str) -> None:
+            if not self._syncing_controls and item.get_active():
+                self._set_attention_mode(mode_key)
+
+        def _refresh_attention_ui(self) -> None:
+            self.settings_store.load()
+            eff_mode, is_snoozed = self.attention.effective_mode()
+            pending = self.attention.inbox_store.pending_count()
+            mode_short = {
+                "active": "⚡ Tương tác",
+                "calm": "🌿 Cân bằng",
+                "deep_focus": "🔕 Tập trung",
+            }.get(eff_mode, "🌿 Cân bằng")
+            if is_snoozed:
+                self.mode_btn.set_label(
+                    f"⏱ Yên lặng ({pending})" if pending else "⏱ Yên lặng"
+                )
+            else:
+                self.mode_btn.set_label(
+                    f"{mode_short} ({pending})" if pending else mode_short
+                )
+            if self._glance_menu_item is not None:
+                self._glance_menu_item.set_label(
+                    f"Xem nhanh (Quick Glance · {pending} chờ)"
+                    if pending
+                    else "Xem nhanh (Quick Glance)"
+                )
+            self._syncing_controls = True
+            try:
+                for k, ritem in self._att_mode_items.items():
+                    ritem.set_active((not is_snoozed) and self.settings.attention.mode == k)
+                if self._snooze_cancel_item is not None:
+                    self._snooze_cancel_item.set_sensitive(is_snoozed)
+            finally:
+                self._syncing_controls = False
+
+        def _on_attention_tick(self) -> bool:
+            self._refresh_attention_ui()
+            digest = self.attention.check_due_digest()
+            if digest is not None:
+                self._send_notification(
+                    digest.title,
+                    digest.body,
+                    category="im.received",
+                    urgent=False,
+                    play_sound=False,
+                    on_activate=lambda: _spawn_attention_ui("glance"),
+                )
+            return True
 
         def _sync_ui_toggles(self) -> None:
             self._syncing_controls = True
@@ -848,6 +997,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             category: str = "im.received",
             urgent: bool = False,
             play_sound: bool = False,
+            on_activate: object | None = None,
         ) -> None:
             try:
                 notif = Notify.Notification.new(
@@ -858,10 +1008,11 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 notif.set_urgency(
                     Notify.Urgency.CRITICAL if urgent else Notify.Urgency.NORMAL
                 )
+                activate_cb = on_activate if callable(on_activate) else self.show_window
                 notif.add_action(
                     "default",
                     "Mở UZalo",
-                    lambda _n, _a, _u=None: GLib.idle_add(self.show_window),
+                    lambda _n, _a, _u=None: GLib.idle_add(activate_cb),
                     None,
                 )
                 self._active_notifications.add(notif)
@@ -948,12 +1099,22 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 self._update_unread_state(str(data.get("title") or ""))
             elif msg_type == "notify":
                 if not self.window.is_active():
-                    self._send_notification(
+                    decision = self.attention.evaluate_message(
                         str(data.get("title") or APP_NAME),
                         str(data.get("body") or ""),
-                        play_sound=True,
+                        tag=str(data.get("tag") or ""),
+                        silent=bool(data.get("silent")),
                     )
-                    self.window.set_urgency_hint(True)
+                    self._refresh_attention_ui()
+                    if decision.allow_visual:
+                        self._send_notification(
+                            decision.display_title,
+                            decision.display_body,
+                            urgent=decision.urgent,
+                            play_sound=decision.allow_sound,
+                        )
+                    if decision.allow_flash:
+                        self.window.set_urgency_hint(True)
             elif msg_type == "call_requested":
                 GLib.idle_add(lambda: (self._prompt_switch_to_desktop_call(), False)[1])
 
@@ -1178,6 +1339,62 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
     return app.run([])
 
 
+def _spawn_attention_ui(tab: str) -> None:
+    """Launch Quick Glance or Focus Settings window in a clean child environment."""
+    clean_env = os.environ.copy()
+    for var in ("LD_LIBRARY_PATH", "GSETTINGS_SCHEMA_DIR", "APPDIR", "APPIMAGE"):
+        clean_env.pop(var, None)
+    uzalo_bin = Path.home() / ".local" / "bin" / "uzalo"
+    flag = "--settings" if tab == "settings" else "--glance"
+    cmd = (
+        [str(uzalo_bin), flag]
+        if uzalo_bin.is_file() and os.access(uzalo_bin, os.X_OK)
+        else [sys.executable, "-m", "uzalo.ui_attention", tab]
+    )
+    try:
+        subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            env=clean_env,
+        )
+    except Exception:
+        pass
+
+
+def _apply_mode_cli(mode: str, config_dir: Path = CONFIG_DIR) -> int:
+    store = SettingsStore(config_dir=config_dir)
+    store.settings.attention.mode = mode
+    store.settings.attention.snooze_until = 0
+    store.save()
+    labels = {
+        "active": "Tương tác nhanh (Active)",
+        "calm": "Cân bằng (Calm)",
+        "deep_focus": "Tập trung sâu (Deep Focus)",
+    }
+    print(f"Đã chuyển UZalo sang chế độ: {labels.get(mode, mode)}")
+    return 0
+
+
+def _apply_snooze_cli(minutes: int, config_dir: Path = CONFIG_DIR) -> int:
+    if minutes < 0:
+        print("Số phút tạm yên lặng không được âm.", file=sys.stderr)
+        return 2
+    store = SettingsStore(config_dir=config_dir)
+    if minutes == 0:
+        store.settings.attention.snooze_until = 0
+        store.save()
+        print("Đã hủy chế độ tạm yên lặng.")
+        return 0
+    target = int(time.time()) + minutes * 60
+    store.settings.attention.snooze_until = target
+    store.save()
+    until_str = time.strftime("%H:%M", time.localtime(target))
+    print(f"Đã bật Tạm yên lặng {minutes} phút (đến {until_str}).")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for UZalo."""
     parser = argparse.ArgumentParser(
@@ -1198,6 +1415,29 @@ def main(argv: list[str] | None = None) -> int:
         "--chrome",
         action="store_true",
         help="Launch isolated Google Chrome --app mode",
+    )
+    parser.add_argument(
+        "--glance",
+        action="store_true",
+        help="Open Quick Glance priority inbox window",
+    )
+    parser.add_argument(
+        "--settings",
+        action="store_true",
+        help="Open Focus & Notification Settings window",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=ATTENTION_MODES,
+        default=None,
+        help="Switch UZalo Attention mode (active, calm, deep_focus)",
+    )
+    parser.add_argument(
+        "--snooze",
+        type=int,
+        default=None,
+        metavar="MINUTES",
+        help="Snooze non-urgent alerts for MINUTES (0 to cancel)",
     )
     parser.add_argument(
         "--minimized",
@@ -1227,6 +1467,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.mode is not None:
+        return _apply_mode_cli(args.mode)
+    if args.snooze is not None:
+        return _apply_snooze_cli(args.snooze)
+    if args.glance:
+        from uzalo.ui_attention import run_attention_ui
+
+        return run_attention_ui(initial_tab="glance")
+    if args.settings:
+        from uzalo.ui_attention import run_attention_ui
+
+        return run_attention_ui(initial_tab="settings")
     if args.chrome:
         return _launch_chrome_mode(detach=False)
     if args.quit:

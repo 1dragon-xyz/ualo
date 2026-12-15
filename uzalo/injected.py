@@ -93,22 +93,27 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
     }}
   }};
 
-  // Bridge Web Notifications to native desktop notifications
+  // Bridge Web Notifications cleanly to Attention-governed native desktop notifications
   if (typeof window.Notification === "function") {{
     var NativeNotification = window.Notification;
     var WrappedNotification = function (title, options) {{
+      var opts = options || {{}};
+      this.title = String(title || "UZalo");
+      this.body = opts.body ? String(opts.body) : "";
+      this.tag = opts.tag ? String(opts.tag) : "";
+      this.silent = !!opts.silent;
       postToHost({{
         type: "notify",
-        title: String(title || "UZalo"),
-        body: options && options.body ? String(options.body) : ""
+        title: this.title,
+        body: this.body,
+        tag: this.tag,
+        silent: this.silent
       }});
-      try {{
-        return new NativeNotification(title, options);
-      }} catch (e) {{
-        return {{ close: function () {{}} }};
-      }}
     }};
-    WrappedNotification.prototype = NativeNotification.prototype;
+    WrappedNotification.prototype.close = function () {{}};
+    WrappedNotification.prototype.addEventListener = function () {{}};
+    WrappedNotification.prototype.removeEventListener = function () {{}};
+    WrappedNotification.prototype.dispatchEvent = function () {{ return false; }};
     try {{
       Object.defineProperty(WrappedNotification, "permission", {{
         get: function () {{ return NativeNotification.permission; }}
