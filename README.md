@@ -21,10 +21,11 @@
 5. **Nhận diện thương hiệu riêng trên Ubuntu:** Biểu tượng **UZ** phong cách Ubuntu (cam `#E95420` chuyển tím `#77216F`), không trùng lặp logo xanh của Zalo, tích hợp sẵn menu chuột phải trên Dock và System Tray.
 6. **Cài đặt sạch trong thư mục người dùng:** Cài đặt và gỡ bỏ gọn gàng dưới `~/.local` và `~/.config` — **không cần quyền `sudo`**.
 
-## Các chế độ hoạt động
+## Các chế độ hoạt động & Tinh chỉnh Desktop sẵn có
 1. **Chế độ Desktop Gọi Điện (Mặc định — `uzalo` hoặc `uzalo --desktop`):**
    - Dùng engine `VN-Linux-Family/zalo-for-linux` (`v26.12.10 + ZaDark`) chạy trực tiếp trên **PipeWire / PulseAudio + Opus** (không dùng Wine).
    - Hỗ trợ: **Gọi thoại, Gọi video, bấm "Gọi lại" từ cuộc gọi nhỡ, đổ chuông cuộc gọi đến, chia sẻ màn hình, chế độ tối ZaDark, E2EE, khay hệ thống (`--minimized` / `--hidden`), chụp màn hình Wayland (`zcap`) và gõ tiếng Việt `fcitx5`**.
+   - **Tối ưu đóng gói khi cài đặt (`./install.sh`):** Tự giải nén AppImage vào `~/.local/share/uzalo/desktop/appdir` (sau khi khớp SHA-256), thay thế toàn bộ 9 icon tray/badge/window sang bộ icon **UZalo**, và áp dụng bản vá idempotent cho `build/plugins/zcall/ui/call.js` để không hiện cảnh báo giả `"Kết nối không ổn định"` trong lúc cuộc gọi đi đang đổ chuông.
 2. **Chế độ Web Siêu Nhẹ (`uzalo --web`):**
    - Bọc `chat.zalo.me` bằng **GTK 3 + WebKit2GTK 4.1**, cực nhẹ để chat và làm việc nhanh.
    - Đã chặn các trang `zalo.me/pc` chiếm khung chat, bắt hộp thoại gọi điện trên Web và thêm nút **`📞 Gọi điện`** để mở nhanh chế độ Desktop.
@@ -41,11 +42,24 @@
 | `Ctrl+W` (hoặc nút `X`) | Ẩn xuống khay hệ thống (vẫn chạy nền) |
 | `Ctrl+Q` | Thoát hoàn toàn ứng dụng |
 
-## Cài đặt & Khởi chạy
+## Cài đặt, Khởi chạy & Gỡ bỏ
 ```bash
-./install.sh
-uzalo            # Chế độ mặc định (hỗ trợ Gọi Thoại / Video)
-uzalo --web      # Chế độ Web Siêu Nhẹ (Chỉ Chat)
-uzalo --chrome   # Chế độ Google Chrome --app dự phòng
-uzalo --quit     # Thoát ứng dụng đang chạy nền
+./install.sh          # Cài đặt / cập nhật UZalo (không cần sudo)
+uzalo                 # Chế độ mặc định (hỗ trợ Gọi Thoại / Video)
+uzalo --web           # Chế độ Web Siêu Nhẹ (Chỉ Chat)
+uzalo --chrome        # Chế độ Google Chrome --app dự phòng
+uzalo --version       # Xem phiên bản UZalo
+uzalo --quit          # Thoát sạch ứng dụng và scope đang chạy nền
+./uninstall.sh        # Gỡ launcher/CLI (giữ nguyên dữ liệu đăng nhập)
+./uninstall.sh --purge # Gỡ thêm ~/.config/uzalo, ~/.local/share/uzalo, ~/.cache/uzalo
 ```
+
+## Dogfooding & Kiểm tra nhanh
+* **Kiểm tra hệ thống WebView + Tray + Settings:** chạy `uzalo --self-test` (kỳ vọng `SELF_TEST_OK ... desktop_engine_installed=True`).
+* **Kiểm tra log cuộc gọi (khi debug audio/mạng):** xem `~/.config/ZaloData/call.log`.
+* **Lưu ý khi gọi Video:** cần máy có thiết bị camera V4L2/PipeWire (`/dev/video*`); nếu máy bàn không gắn webcam thì gọi thoại 2 chiều vẫn hoạt động bình thường.
+
+## Giấy phép & Miễn trừ trách nhiệm
+* Mã nguồn shell, installer, bộ vá và icon của **UZalo** trong repository này được phát hành theo giấy phép **MIT** (xem [LICENSE](./LICENSE)).
+* Engine Desktop (`Zalo.AppImage`) không đóng gói trong repository này mà được tải trực tiếp tại bước `./install.sh` kèm xác thực **SHA-256** từ dự án mã nguồn mở [`VN-Linux-Family/zalo-for-linux`](https://github.com/VN-Linux-Family/zalo-for-linux) (giấy phép **BSD 3-Clause**).
+* **Miễn trừ:** **UZalo** là dự án độc lập không chính thức và không liên kết với, không được xác nhận bởi, hay tài trợ bởi Zalo hoặc Tập đoàn VNG. Mọi thương hiệu thuộc về chủ sở hữu tương ứng.

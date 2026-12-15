@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from uzalo import __version__
 from uzalo.config import (
     APP_ID,
     APP_NAME,
@@ -186,6 +187,46 @@ def _quit_running_instance() -> int:
         ],
         check=False,
     )
+    systemctl = shutil.which("systemctl")
+    if systemctl:
+        subprocess.run(
+            [
+                systemctl,
+                "--user",
+                "stop",
+                "uzalo-gui.service",
+                "zalo-lite-gui.service",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        scopes_proc = subprocess.run(
+            [
+                systemctl,
+                "--user",
+                "list-units",
+                "--type=scope",
+                "--plain",
+                "--no-legend",
+                "app-zalo-*.scope",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        scopes = [
+            line.split()[0]
+            for line in scopes_proc.stdout.splitlines()
+            if line.strip()
+        ]
+        if scopes:
+            subprocess.run(
+                [systemctl, "--user", "stop", *scopes],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
     return 0
 
 
@@ -1039,6 +1080,11 @@ def main(argv: list[str] | None = None) -> int:
         "--self-test",
         action="store_true",
         help="Run offscreen WebKit2GTK + tray + settings verification and exit",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"{APP_NAME} {__version__}",
     )
     parser.add_argument(
         "uri",

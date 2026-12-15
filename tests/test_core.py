@@ -6,9 +6,13 @@ import hashlib
 import json
 import stat
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from uzalo import __version__
 
 from uzalo.assets import (
     DESKTOP_ICON_TARGETS,
@@ -311,6 +315,17 @@ class CoreHelpersTest(unittest.TestCase):
             )
             self.assertEqual(changed_again, [])
             self.assertEqual(asar_path.read_bytes(), raw_out)
+
+    def test_cli_version_flag(self) -> None:
+        cli_path = Path(__file__).resolve().parent.parent / "bin" / "uzalo"
+        proc = subprocess.run(
+            [sys.executable, str(cli_path), "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(proc.stdout.strip(), f"{APP_NAME} {__version__}")
 
 
 if __name__ == "__main__":
