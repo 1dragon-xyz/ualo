@@ -778,7 +778,7 @@ function createAttentionController(options = {}) {
 				submenu: snoozeSubmenu
 			},
 			{
-				label: "⚙ Cài đặt Tập trung & Thông báo...",
+				label: "⚙ Cài đặt Tập trung · Thông báo...",
 				click: () => spawnUzaloUi("--settings")
 			}
 		];

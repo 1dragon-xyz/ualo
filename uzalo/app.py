@@ -308,6 +308,7 @@ def _quit_running_instance() -> int:
                 "--type=scope",
                 "--plain",
                 "--no-legend",
+                "app-uzalo-*.scope",
                 "app-zalo-*.scope",
             ],
             capture_output=True,

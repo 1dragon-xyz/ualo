@@ -16,7 +16,12 @@ from pathlib import Path
 from unittest import mock
 
 from uzalo import __version__
-from uzalo.app import _apply_mode_cli, _apply_snooze_cli, _resolve_desktop_launch
+from uzalo.app import (
+    _apply_mode_cli,
+    _apply_snooze_cli,
+    _quit_running_instance,
+    _resolve_desktop_launch,
+)
 from uzalo.assets import (
     DESKTOP_ICON_TARGETS,
     ICON_SVG,
@@ -1027,6 +1032,8 @@ class CoreHelpersTest(unittest.TestCase):
             pm.emit('unlock-screen');
             setTimeout(() => {{
               assert.deepStrictEqual(rebuildReasons, ['unlock-screen']);
+              const labels = ctrl.getTrayMenuItems({{}}).map((it) => it.label || '');
+              assert.ok(labels.every((lbl) => !lbl.includes('&')), 'Tray labels must avoid bare & mnemonics');
               process.exit(0);
             }}, 80);
             """
@@ -1034,6 +1041,32 @@ class CoreHelpersTest(unittest.TestCase):
                 [node_bin, "-e", driver], capture_output=True, text=True, check=False
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_quit_running_instance_queries_uzalo_and_zalo_scopes(self) -> None:
+        recorded_cmds: list[list[str]] = []
+
+        def _fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            recorded_cmds.append(list(cmd))
+            if "list-units" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout="app-uzalo-123.scope loaded active running\n", stderr=""
+                )
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            mock.patch("uzalo.app.shutil.which", return_value="/usr/bin/systemctl"),
+            mock.patch("uzalo.app.subprocess.run", side_effect=_fake_run),
+            mock.patch("gi.repository.Gio.Application", side_effect=RuntimeError("skip dbus")),
+        ):
+            rc = _quit_running_instance()
+
+        self.assertEqual(rc, 0)
+        list_cmds = [c for c in recorded_cmds if "list-units" in c]
+        self.assertEqual(len(list_cmds), 1)
+        self.assertIn("app-uzalo-*.scope", list_cmds[0])
+        self.assertIn("app-zalo-*.scope", list_cmds[0])
+        stop_cmds = [c for c in recorded_cmds if "stop" in c and "app-uzalo-123.scope" in c]
+        self.assertEqual(len(stop_cmds), 1)
 
 
 if __name__ == "__main__":
