@@ -57,6 +57,36 @@ else
   mv -f "$APPIMAGE_PATH.part" "$APPIMAGE_PATH"
 fi
 
+# Extract verified AppImage once and replace tray/window PNGs with UZalo brand icons
+APPDIR_PATH="$DESKTOP_DIR/appdir"
+STAMP_FILE="$APPDIR_PATH/.uzalo-source-sha256"
+if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$EXPECTED_SHA256" ]]; then
+  echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon UZalo..."
+  STAGE_DIR="$DESKTOP_DIR/.extract-tmp"
+  rm -rf "$STAGE_DIR"
+  mkdir -p "$STAGE_DIR"
+  (cd "$STAGE_DIR" && "$APPIMAGE_PATH" --appimage-extract >/dev/null)
+  EXTRACTED_DIR=""
+  if [[ -d "$STAGE_DIR/AppDir" && ! -L "$STAGE_DIR/AppDir" ]]; then
+    EXTRACTED_DIR="$STAGE_DIR/AppDir"
+  elif [[ -d "$STAGE_DIR/squashfs-root" ]]; then
+    EXTRACTED_DIR="$(readlink -f "$STAGE_DIR/squashfs-root")"
+  fi
+  if [[ -z "$EXTRACTED_DIR" || ! -x "$EXTRACTED_DIR/AppRun" ]]; then
+    echo "Lỗi: Không tìm thấy AppDir/AppRun sau khi giải nén Zalo.AppImage." >&2
+    rm -rf "$STAGE_DIR"
+    exit 1
+  fi
+  rm -rf "$APPDIR_PATH"
+  mv "$EXTRACTED_DIR" "$APPDIR_PATH"
+  rm -rf "$STAGE_DIR"
+  chmod u+w "$APPDIR_PATH" 2>/dev/null || true
+  chmod -R u+w "$APPDIR_PATH/app/pc-dist" "$APPDIR_PATH/usr/share/icons" 2>/dev/null || true
+  printf '%s\n' "$EXPECTED_SHA256" > "$STAMP_FILE"
+fi
+
+PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import apply_desktop_brand_icons; updated = apply_desktop_brand_icons(); assert len(updated) >= 9, updated; print(f'Đã cập nhật {len(updated)} icon UZalo cho khay hệ thống & cửa sổ Desktop.')"
+
 # Install executable symlink
 ln -sfn "$ROOT_DIR/bin/uzalo" "$BIN_DIR/uzalo"
 

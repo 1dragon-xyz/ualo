@@ -16,7 +16,9 @@ from uzalo.config import (
     APP_NAME,
     CACHE_DIR,
     DATA_DIR,
+    DESKTOP_APPDIR_PATH,
     DESKTOP_APPIMAGE_PATH,
+    DESKTOP_APPRUN_PATH,
     PRG_NAME,
     ZALO_URL,
     SettingsStore,
@@ -42,11 +44,17 @@ def _configure_env_before_webkit(self_test: bool = False) -> None:
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
 
-def _spawn_detached(cmd: list[str]) -> None:
+def _spawn_detached(
+    cmd: list[str], extra_env: dict[str, str] | None = None
+) -> None:
     """Spawn a GUI process isolated via systemd-run --user so it survives parent exit."""
+    env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
     systemd_run = shutil.which("systemd-run")
+    setenv_args = [f"--setenv={k}={v}" for k, v in (extra_env or {}).items()]
     launch_cmd = (
-        [systemd_run, "--user", "--no-block", "--collect", *cmd]
+        [systemd_run, "--user", "--no-block", "--collect", *setenv_args, *cmd]
         if systemd_run
         else cmd
     )
@@ -55,7 +63,21 @@ def _spawn_detached(cmd: list[str]) -> None:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
+        env=env,
     )
+
+
+def _resolve_desktop_launch() -> tuple[Path, dict[str, str]] | None:
+    """Resolve the extracted UZalo-branded AppDir launcher or fallback AppImage."""
+    desktop_env = {"ZALO_DESKTOP_FILE": f"{PRG_NAME}.desktop"}
+    if DESKTOP_APPRUN_PATH.is_file() and os.access(DESKTOP_APPRUN_PATH, os.X_OK):
+        return (
+            DESKTOP_APPRUN_PATH,
+            {"APPDIR": str(DESKTOP_APPDIR_PATH), **desktop_env},
+        )
+    if DESKTOP_APPIMAGE_PATH.is_file() and os.access(DESKTOP_APPIMAGE_PATH, os.X_OK):
+        return (DESKTOP_APPIMAGE_PATH, desktop_env)
+    return None
 
 
 def _launch_desktop_mode(
@@ -63,26 +85,28 @@ def _launch_desktop_mode(
     detach: bool = False,
     extra_args: list[str] | None = None,
 ) -> int:
-    """Launch the call-enabled Zalo Desktop Linux AppImage engine."""
-    if not DESKTOP_APPIMAGE_PATH.is_file() or not os.access(
-        DESKTOP_APPIMAGE_PATH, os.X_OK
-    ):
+    """Launch the call-enabled UZalo Desktop Linux engine."""
+    resolved = _resolve_desktop_launch()
+    if resolved is None:
         print(
             "Không tìm thấy bộ gọi điện UZalo Desktop. Hãy chạy ./install.sh trong thư mục uzalo để tải về.",
             file=sys.stderr,
         )
         return 1
 
-    cmd = [str(DESKTOP_APPIMAGE_PATH), "--no-sandbox"]
+    exe_path, extra_env = resolved
+    cmd = [str(exe_path), "--no-sandbox"]
     if minimized:
         cmd.append("--hidden")
     if extra_args:
         cmd.extend(extra_args)
 
     if detach:
-        _spawn_detached(cmd)
+        _spawn_detached(cmd, extra_env=extra_env)
         return 0
-    os.execvp(cmd[0], cmd)
+    env = os.environ.copy()
+    env.update(extra_env)
+    os.execvpe(cmd[0], cmd, env)
     return 0
 
 
@@ -145,6 +169,10 @@ def _quit_running_instance() -> int:
     uid = str(os.getuid())
     subprocess.run(
         ["pkill", "-TERM", "-u", uid, "-f", str(DESKTOP_APPIMAGE_PATH)],
+        check=False,
+    )
+    subprocess.run(
+        ["pkill", "-TERM", "-u", uid, "-f", str(DESKTOP_APPDIR_PATH / "zalo")],
         check=False,
     )
     subprocess.run(
@@ -268,13 +296,11 @@ def _run_self_test() -> int:
     Gtk.main()
 
     win.destroy()
-    desktop_engine_installed = DESKTOP_APPIMAGE_PATH.is_file() and os.access(
-        DESKTOP_APPIMAGE_PATH, os.X_OK
-    )
+    desktop_engine_installed = _resolve_desktop_launch() is not None
     if DESKTOP_APPIMAGE_PATH.exists():
-        assert desktop_engine_installed, (
-            f"Desktop engine is not executable: {DESKTOP_APPIMAGE_PATH}"
-        )
+        assert DESKTOP_APPIMAGE_PATH.is_file() and os.access(
+            DESKTOP_APPIMAGE_PATH, os.X_OK
+        ), f"Desktop engine is not executable: {DESKTOP_APPIMAGE_PATH}"
 
     if not result["ok"]:
         print(
@@ -700,9 +726,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
         def _switch_to_desktop_call_mode(
             self, extra_args: list[str] | None = None
         ) -> None:
-            if DESKTOP_APPIMAGE_PATH.is_file() and os.access(
-                DESKTOP_APPIMAGE_PATH, os.X_OK
-            ):
+            if _resolve_desktop_launch() is not None:
                 _launch_desktop_mode(detach=True, extra_args=extra_args)
                 self._send_notification(
                     APP_NAME, "Đang mở UZalo (Chế độ Gọi Điện & Video)..."
@@ -1034,7 +1058,7 @@ def main(argv: list[str] | None = None) -> int:
         return _build_and_run_app(start_minimized=args.minimized)
 
     extra = [args.uri] if args.uri else None
-    if args.desktop or DESKTOP_APPIMAGE_PATH.is_file():
+    if args.desktop or _resolve_desktop_launch() is not None:
         return _launch_desktop_mode(
             minimized=args.minimized, detach=False, extra_args=extra
         )

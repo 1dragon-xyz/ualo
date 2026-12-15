@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import stat
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 
-from uzalo.assets import ICON_SVG, ensure_icons
+from uzalo.assets import (
+    DESKTOP_ICON_TARGETS,
+    ICON_SVG,
+    apply_desktop_brand_icons,
+    ensure_icons,
+)
 from uzalo.config import (
     APP_NAME,
     PRG_NAME,
@@ -136,6 +142,26 @@ class CoreHelpersTest(unittest.TestCase):
             for key in ("png_64", "png_128", "unread_png"):
                 data = out[key].read_bytes()
                 self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_apply_desktop_brand_icons_produces_badge_compatible_pngs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            appdir = Path(tmp)
+            updated = apply_desktop_brand_icons(appdir)
+            self.assertEqual(len(updated), len(DESKTOP_ICON_TARGETS))
+            for rel_path, expected_size in DESKTOP_ICON_TARGETS:
+                target = appdir / rel_path
+                self.assertTrue(target.is_file(), f"Missing {target}")
+                data = target.read_bytes()
+                self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertEqual(data[12:16], b"IHDR")
+                width, height, bit_depth, color_type, _comp, _filt, interlace = (
+                    struct.unpack(">IIBBBBB", data[16:29])
+                )
+                self.assertEqual(width, expected_size)
+                self.assertEqual(height, expected_size)
+                self.assertEqual(bit_depth, 8)
+                self.assertIn(color_type, (2, 6))
+                self.assertEqual(interlace, 0)
 
 
 if __name__ == "__main__":

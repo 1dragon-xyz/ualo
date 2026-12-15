@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import gi
@@ -9,7 +10,24 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gio, GLib
 
-from uzalo.config import DATA_DIR, PRG_NAME, ensure_private_dir
+from uzalo.config import (
+    DATA_DIR,
+    DESKTOP_APPDIR_PATH,
+    PRG_NAME,
+    ensure_private_dir,
+)
+
+DESKTOP_ICON_TARGETS: tuple[tuple[str, int], ...] = (
+    ("app/pc-dist/favicon-512x512.png", 512),
+    ("app/pc-dist/favicon-256x256.png", 256),
+    ("app/pc-dist/android-icon-192x192.png", 192),
+    ("app/pc-dist/apple-icon-180x180.png", 180),
+    ("app/pc-dist/favicon-144x144.png", 144),
+    ("app/pc-dist/favicon-128x128.png", 128),
+    ("app/pc-dist/favicon-96x96.v1.png", 96),
+    ("app/pc-dist/favicon-32x32.png", 32),
+    ("usr/share/icons/hicolor/512x512/apps/zalo.png", 512),
+)
 
 ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
@@ -77,3 +95,22 @@ def ensure_all_installed_icons(data_dir: Path = DATA_DIR) -> dict[str, Path]:
     """Ensure private tray-icon assets exist under DATA_DIR / 'tray-icons'."""
     tray_dir = ensure_private_dir(data_dir) / "tray-icons"
     return ensure_icons(tray_dir)
+
+
+def apply_desktop_brand_icons(
+    appdir: Path = DESKTOP_APPDIR_PATH,
+) -> list[Path]:
+    """Replace tray, badge, and window PNG assets inside the extracted Desktop AppDir."""
+    if not appdir.is_dir():
+        return []
+    updated: list[Path] = []
+    for rel_path, size in DESKTOP_ICON_TARGETS:
+        target = appdir / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_symlink():
+            target.unlink()
+        elif target.exists():
+            os.chmod(target, 0o644)
+        _render_svg_to_png(ICON_SVG, target, size)
+        updated.append(target)
+    return updated

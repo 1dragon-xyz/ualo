@@ -28,6 +28,8 @@ CACHE_DIR = Path.home() / ".cache" / "uzalo"
 
 DESKTOP_DIR = DATA_DIR / "desktop"
 DESKTOP_APPIMAGE_PATH = DESKTOP_DIR / "Zalo.AppImage"
+DESKTOP_APPDIR_PATH = DESKTOP_DIR / "appdir"
+DESKTOP_APPRUN_PATH = DESKTOP_APPDIR_PATH / "AppRun"
 ZALO_DESKTOP_RELEASE_URL = (
     "https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/"
     "Zalo-26.12.10%2BZaDark-26.3-e4dba2b-x86_64.AppImage"
