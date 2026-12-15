@@ -1,0 +1,881 @@
+"""Main GTK 3 + WebKit2GTK 4.1 application, system tray, and CLI entry points."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from zalo_lite.config import (
+    APP_ID,
+    APP_NAME,
+    CACHE_DIR,
+    DATA_DIR,
+    PRG_NAME,
+    ZALO_URL,
+    SettingsStore,
+    ensure_app_dirs,
+    get_downloads_dir,
+    is_allowed_zalo_host,
+    is_safe_external_url,
+    parse_unread_count,
+    resolve_unique_download_path,
+)
+
+
+def _configure_env_before_webkit(self_test: bool = False) -> None:
+    """Apply WebKit2GTK environment flags before importing Gdk/WebKit2."""
+    if self_test:
+        os.environ["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+        os.environ["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
+    elif os.environ.get("ZALO_LITE_ENABLE_DMABUF") != "1":
+        # Avoid NVIDIA + Wayland EGL/DMABUF context failures while keeping compositing active
+        os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+
+
+def _launch_chrome_mode(detach: bool = False) -> int:
+    """Launch an isolated minimalist Google Chrome --app window for chat.zalo.me."""
+    chrome_bin = (
+        shutil.which("google-chrome-stable")
+        or shutil.which("google-chrome")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+    )
+    if not chrome_bin:
+        print(
+            "Không tìm thấy google-chrome-stable hoặc chromium trên hệ thống.",
+            file=sys.stderr,
+        )
+        return 1
+
+    _, data_dir, _ = ensure_app_dirs()
+    profile_dir = data_dir / "chrome-profile"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(profile_dir, 0o700)
+
+    cmd = [
+        chrome_bin,
+        f"--user-data-dir={profile_dir}",
+        f"--app={ZALO_URL}",
+        f"--class={PRG_NAME}",
+        "--enable-features=UseOzonePlatform",
+        "--ozone-platform=wayland",
+        "--enable-wayland-ime",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+    if detach:
+        subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return 0
+    os.execvp(chrome_bin, cmd)
+    return 0
+
+
+def _quit_running_instance() -> int:
+    """Ask a running com.zalolite.App instance over D-Bus to quit cleanly."""
+    import gi
+
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio
+
+    app = Gio.Application(
+        application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE
+    )
+    app.register(None)
+    if app.get_is_remote():
+        app.activate_action("quit", None)
+    return 0
+
+
+def _run_self_test() -> int:
+    """Headless/offscreen smoke test verifying icons, tray, Notify, and chat.zalo.me load."""
+    _configure_env_before_webkit(self_test=True)
+
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkPixbuf", "2.0")
+    gi.require_version("WebKit2", "4.1")
+    gi.require_version("AyatanaAppIndicator3", "0.1")
+    gi.require_version("Notify", "0.7")
+    from gi.repository import AyatanaAppIndicator3, GLib, Gtk, Notify, WebKit2
+
+    from zalo_lite.assets import ensure_all_installed_icons
+    from zalo_lite.injected import LITE_CSS, build_bridge_js
+
+    ensure_app_dirs()
+    store = SettingsStore()
+    store.load()
+    icons = ensure_all_installed_icons()
+    for key in ("svg", "png_64", "png_128", "unread_png"):
+        assert icons[key].is_file(), f"Missing icon: {icons[key]}"
+
+    Notify.init(APP_NAME)
+    indicator = AyatanaAppIndicator3.Indicator.new(
+        PRG_NAME,
+        PRG_NAME,
+        AyatanaAppIndicator3.IndicatorCategory.COMMUNICATIONS,
+    )
+    indicator.set_icon_theme_path(str(icons["png_64"].parent))
+    indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+
+    ucm = WebKit2.UserContentManager()
+    ucm.add_style_sheet(
+        WebKit2.UserStyleSheet(
+            LITE_CSS,
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserStyleLevel.USER,
+            ["https://chat.zalo.me/*"],
+            None,
+        )
+    )
+    ucm.add_script(
+        WebKit2.UserScript(
+            build_bridge_js(
+                store.settings.lite_mode,
+                store.settings.focus_mode,
+                store.settings.dark_mode,
+            ),
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START,
+            ["https://chat.zalo.me/*"],
+            None,
+        )
+    )
+
+    ctx = WebKit2.WebContext.new_ephemeral()
+    webview = WebKit2.WebView(web_context=ctx, user_content_manager=ucm)
+    settings = webview.get_settings()
+    settings.set_hardware_acceleration_policy(
+        WebKit2.HardwareAccelerationPolicy.NEVER
+    )
+    settings.set_enable_javascript(True)
+    settings.set_enable_webrtc(True)
+    settings.set_enable_media_stream(True)
+
+    win = Gtk.OffscreenWindow()
+    win.set_default_size(1000, 700)
+    win.add(webview)
+    win.show_all()
+
+    result: dict[str, object] = {"ok": False, "title": "", "error": ""}
+
+    def _finish_eval(wv: WebKit2.WebView, res: object, _data: object) -> None:
+        try:
+            js_val = wv.evaluate_javascript_finish(res)
+            title = js_val.to_string() if js_val else ""
+            result["title"] = title
+            result["ok"] = bool(title and title != "undefined")
+        except Exception as exc:
+            result["error"] = str(exc)
+        Gtk.main_quit()
+
+    def _query_title() -> bool:
+        webview.evaluate_javascript(
+            "document.title", -1, None, None, None, _finish_eval, None
+        )
+        return False
+
+    def _on_load_changed(wv: WebKit2.WebView, load_event: WebKit2.LoadEvent) -> None:
+        if load_event == WebKit2.LoadEvent.FINISHED:
+            GLib.timeout_add(400, _query_title)
+
+    def _on_timeout() -> bool:
+        if not result["ok"] and not result["error"]:
+            webview.evaluate_javascript(
+                "document.title", -1, None, None, None, _finish_eval, None
+            )
+        return False
+
+    webview.connect("load-changed", _on_load_changed)
+    webview.load_uri(ZALO_URL)
+    GLib.timeout_add_seconds(8, _on_timeout)
+    Gtk.main()
+
+    win.destroy()
+    if not result["ok"]:
+        print(
+            f"SELF_TEST_FAIL: title={result['title']!r} error={result['error']!r}",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(f"SELF_TEST_OK title={result['title']!r}")
+    return 0
+
+
+def _build_and_run_app(start_minimized: bool = False) -> int:
+    """Import GTK/WebKit stack and run the single-instance ZaloLiteApp."""
+    _configure_env_before_webkit(self_test=False)
+
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkPixbuf", "2.0")
+    gi.require_version("WebKit2", "4.1")
+    gi.require_version("AyatanaAppIndicator3", "0.1")
+    gi.require_version("Notify", "0.7")
+    from gi.repository import (
+        AyatanaAppIndicator3,
+        Gdk,
+        Gio,
+        GLib,
+        Gtk,
+        Notify,
+        WebKit2,
+    )
+
+    from zalo_lite.assets import ensure_all_installed_icons
+    from zalo_lite.injected import LITE_CSS, build_bridge_js
+
+    class ZaloLiteApp(Gtk.Application):
+        """Native single-instance GTK 3 + WebKit2GTK 4.1 shell for Zalo Web."""
+
+        def __init__(self, minimized: bool = False) -> None:
+            super().__init__(
+                application_id=APP_ID,
+                flags=Gio.ApplicationFlags.FLAGS_NONE,
+            )
+            self._start_minimized = minimized
+            self._first_activation_done = False
+            self._force_quitting = False
+            self._syncing_controls = False
+            self._tray_hint_shown = False
+            self._unread_count = 0
+
+            self.settings_store: SettingsStore
+            self.icons: dict[str, Path] = {}
+            self.window: Gtk.ApplicationWindow
+            self.header: Gtk.HeaderBar
+            self.focus_btn: Gtk.ToggleButton
+            self.dark_btn: Gtk.ToggleButton
+            self.webview: WebKit2.WebView
+            self.indicator: AyatanaAppIndicator3.Indicator | None = None
+            self._tray_menu: Gtk.Menu | None = None
+            self._focus_menu_item: Gtk.CheckMenuItem | None = None
+            self._dark_menu_item: Gtk.CheckMenuItem | None = None
+
+        def do_startup(self) -> None:
+            Gtk.Application.do_startup(self)
+            ensure_app_dirs()
+            self.settings_store = SettingsStore()
+            self.icons = ensure_all_installed_icons()
+            Notify.init(APP_NAME)
+
+            quit_action = Gio.SimpleAction.new("quit", None)
+            quit_action.connect("activate", lambda *_: self.quit_app())
+            self.add_action(quit_action)
+
+            self._apply_gtk_theme()
+            self._build_window()
+            self._build_webview()
+            self._build_tray()
+            self._sync_ui_toggles()
+
+            # Realize webview before optional hide so initial load connects immediately
+            self.window.show_all()
+            if self._start_minimized:
+                self.window.hide()
+            self.webview.load_uri(ZALO_URL)
+
+        def do_activate(self) -> None:
+            if not self._first_activation_done:
+                self._first_activation_done = True
+                if self._start_minimized:
+                    return
+            self.show_window()
+
+        @property
+        def settings(self):
+            return self.settings_store.settings
+
+        def _apply_gtk_theme(self) -> None:
+            gtk_settings = Gtk.Settings.get_default()
+            if gtk_settings is not None:
+                gtk_settings.set_property(
+                    "gtk-application-prefer-dark-theme", self.settings.dark_mode
+                )
+
+        def _build_window(self) -> None:
+            self.window = Gtk.ApplicationWindow(application=self, title=APP_NAME)
+            self.window.set_wmclass(PRG_NAME, APP_NAME)
+            self.window.set_default_size(
+                self.settings.window_width, self.settings.window_height
+            )
+            try:
+                self.window.set_icon_from_file(str(self.icons["png_128"]))
+            except Exception:
+                pass
+
+            self.header = Gtk.HeaderBar()
+            self.header.set_show_close_button(True)
+            self.header.set_title(APP_NAME)
+
+            self.focus_btn = Gtk.ToggleButton(label="Focus")
+            self.focus_btn.set_tooltip_text(
+                "Ẩn thanh công cụ bên trái để mở rộng khung chat (Ctrl+Shift+M)"
+            )
+            self.focus_btn.connect("toggled", self._on_focus_btn_toggled)
+            self.header.pack_start(self.focus_btn)
+
+            self.dark_btn = Gtk.ToggleButton(label="Dark")
+            self.dark_btn.set_tooltip_text(
+                "Chuyển chế độ Tối / Sáng (Ctrl+Shift+D)"
+            )
+            self.dark_btn.connect("toggled", self._on_dark_btn_toggled)
+            self.header.pack_start(self.dark_btn)
+
+            reload_btn = Gtk.Button.new_from_icon_name(
+                "view-refresh-symbolic", Gtk.IconSize.BUTTON
+            )
+            reload_btn.set_tooltip_text("Tải lại Zalo (Ctrl+R)")
+            reload_btn.connect("clicked", lambda *_: self.webview.reload())
+            self.header.pack_end(reload_btn)
+
+            self.window.set_titlebar(self.header)
+            self.window.connect("delete-event", self._on_window_delete)
+            self.window.connect("key-press-event", self._on_key_press)
+
+        def _build_webview(self) -> None:
+            data_mgr = WebKit2.WebsiteDataManager(
+                base_data_directory=str(DATA_DIR / "webkit-data"),
+                base_cache_directory=str(CACHE_DIR / "webkit-cache"),
+            )
+            web_ctx = WebKit2.WebContext.new_with_website_data_manager(data_mgr)
+            cookie_mgr = web_ctx.get_cookie_manager()
+            cookie_mgr.set_persistent_storage(
+                str(DATA_DIR / "cookies.sqlite"),
+                WebKit2.CookiePersistentStorage.SQLITE,
+            )
+            # ALWAYS required because Zalo SSO authenticates across id.zalo.me & zdn.vn
+            cookie_mgr.set_accept_policy(WebKit2.CookieAcceptPolicy.ALWAYS)
+            web_ctx.connect("download-started", self._on_download_started)
+
+            ucm = WebKit2.UserContentManager()
+            ucm.add_style_sheet(
+                WebKit2.UserStyleSheet(
+                    LITE_CSS,
+                    WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                    WebKit2.UserStyleLevel.USER,
+                    ["https://chat.zalo.me/*"],
+                    None,
+                )
+            )
+            ucm.add_script(
+                WebKit2.UserScript(
+                    build_bridge_js(
+                        self.settings.lite_mode,
+                        self.settings.focus_mode,
+                        self.settings.dark_mode,
+                    ),
+                    WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                    WebKit2.UserScriptInjectionTime.START,
+                    ["https://chat.zalo.me/*"],
+                    None,
+                )
+            )
+            ucm.register_script_message_handler("zaloLite")
+            ucm.connect("script-message-received::zaloLite", self._on_script_message)
+
+            self.webview = WebKit2.WebView(
+                web_context=web_ctx, user_content_manager=ucm
+            )
+            wk_settings = self.webview.get_settings()
+            wk_settings.set_enable_javascript(True)
+            wk_settings.set_enable_webrtc(True)
+            wk_settings.set_enable_media_stream(True)
+            wk_settings.set_enable_html5_local_storage(True)
+            wk_settings.set_javascript_can_access_clipboard(True)
+            wk_settings.set_enable_smooth_scrolling(True)
+            wk_settings.set_enable_back_forward_navigation_gestures(False)
+
+            self.webview.set_zoom_level(self.settings.zoom_level)
+            self.webview.connect("decide-policy", self._on_decide_policy)
+            self.webview.connect("create", self._on_create_popup)
+            self.webview.connect("permission-request", self._on_permission_request)
+            self.webview.connect("notify::title", self._on_title_notify)
+            self.webview.connect("load-changed", self._on_load_changed)
+            self.webview.connect(
+                "web-process-terminated", self._on_web_process_terminated
+            )
+
+            self.window.add(self.webview)
+
+        def _build_tray(self) -> None:
+            tray_dir = self.icons["png_64"].parent
+            indicator = AyatanaAppIndicator3.Indicator.new(
+                PRG_NAME,
+                PRG_NAME,
+                AyatanaAppIndicator3.IndicatorCategory.COMMUNICATIONS,
+            )
+            indicator.set_icon_theme_path(str(tray_dir))
+            indicator.set_icon_full(PRG_NAME, APP_NAME)
+            indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+
+            menu = Gtk.Menu()
+
+            toggle_item = Gtk.MenuItem(label="Hiện / Ẩn Zalo Lite")
+            toggle_item.connect("activate", lambda *_: self.toggle_window())
+            menu.append(toggle_item)
+
+            menu.append(Gtk.SeparatorMenuItem())
+
+            self._focus_menu_item = Gtk.CheckMenuItem(
+                label="Chế độ Focus gọn nhẹ (Ctrl+Shift+M)"
+            )
+            self._focus_menu_item.connect("toggled", self._on_focus_menu_toggled)
+            menu.append(self._focus_menu_item)
+
+            self._dark_menu_item = Gtk.CheckMenuItem(
+                label="Giao diện Tối (Ctrl+Shift+D)"
+            )
+            self._dark_menu_item.connect("toggled", self._on_dark_menu_toggled)
+            menu.append(self._dark_menu_item)
+
+            menu.append(Gtk.SeparatorMenuItem())
+
+            dl_item = Gtk.MenuItem(label="Mở thư mục Tải xuống")
+            dl_item.connect("activate", lambda *_: self._open_downloads_dir())
+            menu.append(dl_item)
+
+            chrome_item = Gtk.MenuItem(
+                label="Chế độ Chrome (Gọi Video / Share màn)"
+            )
+            chrome_item.connect("activate", lambda *_: _launch_chrome_mode(detach=True))
+            menu.append(chrome_item)
+
+            menu.append(Gtk.SeparatorMenuItem())
+
+            quit_item = Gtk.MenuItem(label="Thoát hẳn (Ctrl+Q)")
+            quit_item.connect("activate", lambda *_: self.quit_app())
+            menu.append(quit_item)
+
+            menu.show_all()
+            indicator.set_menu(menu)
+            self._tray_menu = menu
+            self.indicator = indicator
+
+        def _sync_ui_toggles(self) -> None:
+            self._syncing_controls = True
+            try:
+                self.focus_btn.set_active(self.settings.focus_mode)
+                self.dark_btn.set_active(self.settings.dark_mode)
+                if self._focus_menu_item is not None:
+                    self._focus_menu_item.set_active(self.settings.focus_mode)
+                if self._dark_menu_item is not None:
+                    self._dark_menu_item.set_active(self.settings.dark_mode)
+            finally:
+                self._syncing_controls = False
+
+        def _push_js_state(self, update_theme: bool = False) -> None:
+            payload: dict[str, bool] = {
+                "liteMode": self.settings.lite_mode,
+                "focusMode": self.settings.focus_mode,
+            }
+            if update_theme:
+                payload["darkMode"] = self.settings.dark_mode
+            js = f"window.__zaloLiteApplyState && window.__zaloLiteApplyState({json.dumps(payload)});"
+            self.webview.evaluate_javascript(js, -1, None, None, None, None, None)
+
+        def set_focus_mode(self, enabled: bool) -> None:
+            self.settings.focus_mode = enabled
+            self.settings_store.save()
+            self._sync_ui_toggles()
+            self._push_js_state(update_theme=False)
+
+        def set_dark_mode(self, enabled: bool) -> None:
+            if self.settings.dark_mode == enabled:
+                return
+            self.settings.dark_mode = enabled
+            self.settings_store.save()
+            self._apply_gtk_theme()
+            self._sync_ui_toggles()
+            self._push_js_state(update_theme=True)
+            GLib.timeout_add(120, lambda: (self.webview.reload(), False)[1])
+
+        def _on_focus_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
+            if not self._syncing_controls:
+                self.set_focus_mode(btn.get_active())
+
+        def _on_dark_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
+            if not self._syncing_controls:
+                self.set_dark_mode(btn.get_active())
+
+        def _on_focus_menu_toggled(self, item: Gtk.CheckMenuItem) -> None:
+            if not self._syncing_controls:
+                self.set_focus_mode(item.get_active())
+
+        def _on_dark_menu_toggled(self, item: Gtk.CheckMenuItem) -> None:
+            if not self._syncing_controls:
+                self.set_dark_mode(item.get_active())
+
+        def show_window(self) -> None:
+            self.window.show_all()
+            self.window.deiconify()
+            self.window.present()
+
+        def toggle_window(self) -> None:
+            if self.window.get_visible() and self.window.is_active():
+                self._capture_window_size()
+                self.window.hide()
+            elif self.window.get_visible():
+                self.show_window()
+            else:
+                self.show_window()
+
+        def _capture_window_size(self) -> None:
+            if self.window.get_visible():
+                width, height = self.window.get_size()
+                if width >= 400 and height >= 300:
+                    self.settings.window_width = width
+                    self.settings.window_height = height
+
+        def _on_window_delete(self, *_args: object) -> bool:
+            self._capture_window_size()
+            if (
+                self.settings.close_to_tray
+                and self.indicator is not None
+                and not self._force_quitting
+            ):
+                self.settings_store.save()
+                self.window.hide()
+                if not self._tray_hint_shown:
+                    self._tray_hint_shown = True
+                    self._send_notification(
+                        "Zalo Lite đang chạy dưới khay hệ thống",
+                        "Nhấp icon Zalo ở thanh trạng thái để mở lại (Ctrl+Q để thoát hẳn).",
+                    )
+                return True
+            self.quit_app()
+            return False
+
+        def quit_app(self) -> None:
+            self._force_quitting = True
+            self._capture_window_size()
+            self.settings_store.save()
+            self.quit()
+
+        def _open_external(self, uri: str) -> None:
+            if is_safe_external_url(uri):
+                try:
+                    Gio.AppInfo.launch_default_for_uri(uri, None)
+                except Exception as exc:
+                    print(f"Không thể mở liên kết ngoài {uri}: {exc}", file=sys.stderr)
+
+        def _open_downloads_dir(self) -> None:
+            dl_dir = get_downloads_dir()
+            dl_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                Gio.AppInfo.launch_default_for_uri(dl_dir.as_uri(), None)
+            except Exception as exc:
+                print(f"Không thể mở thư mục Tải xuống: {exc}", file=sys.stderr)
+
+        def _send_notification(self, title: str, body: str = "") -> None:
+            try:
+                notif = Notify.Notification.new(
+                    title, body, str(self.icons["png_128"])
+                )
+                notif.show()
+            except Exception:
+                pass
+
+        def _update_unread_state(self, title: str) -> None:
+            count = parse_unread_count(title)
+            if count == self._unread_count:
+                return
+            self._unread_count = count
+            if count > 0:
+                self.header.set_subtitle(f"{count} tin nhắn chưa đọc")
+                if self.indicator is not None:
+                    self.indicator.set_icon_full(
+                        f"{PRG_NAME}-unread", f"{APP_NAME} ({count} chưa đọc)"
+                    )
+                    self.indicator.set_label(f" {count}", "")
+            else:
+                self.header.set_subtitle(None)
+                if self.indicator is not None:
+                    self.indicator.set_icon_full(PRG_NAME, APP_NAME)
+                    self.indicator.set_label("", "")
+
+        def _on_script_message(self, _ucm: object, js_result: object) -> None:
+            try:
+                val = (
+                    js_result.get_js_value()
+                    if hasattr(js_result, "get_js_value")
+                    else js_result
+                )
+                data = json.loads(val.to_string())
+            except Exception:
+                return
+            msg_type = data.get("type")
+            if msg_type == "title":
+                self._update_unread_state(str(data.get("title") or ""))
+            elif msg_type == "notify":
+                if not self.window.is_active():
+                    self._send_notification(
+                        str(data.get("title") or "Zalo"),
+                        str(data.get("body") or ""),
+                    )
+
+        def _on_title_notify(self, wv: WebKit2.WebView, _pspec: object) -> None:
+            self._update_unread_state(wv.get_title() or "")
+
+        def _on_load_changed(
+            self, _wv: WebKit2.WebView, load_event: WebKit2.LoadEvent
+        ) -> None:
+            if load_event == WebKit2.LoadEvent.FINISHED:
+                self._push_js_state(update_theme=False)
+
+        def _on_decide_policy(
+            self,
+            _wv: WebKit2.WebView,
+            decision: WebKit2.PolicyDecision,
+            decision_type: WebKit2.PolicyDecisionType,
+        ) -> bool:
+            if decision_type == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+                nav_action = decision.get_navigation_action()
+                req = nav_action.get_request() if nav_action else decision.get_request()
+                uri = req.get_uri() if req else ""
+                if not is_allowed_zalo_host(uri):
+                    decision.ignore()
+                    self._open_external(uri)
+                    return True
+                return False
+
+            if decision_type == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+                nav_action = decision.get_navigation_action()
+                req = nav_action.get_request() if nav_action else decision.get_request()
+                uri = req.get_uri() if req else ""
+                if (
+                    nav_action is not None
+                    and nav_action.is_user_gesture()
+                    and not is_allowed_zalo_host(uri)
+                ):
+                    decision.ignore()
+                    self._open_external(uri)
+                    return True
+                return False
+
+            if decision_type == WebKit2.PolicyDecisionType.RESPONSE:
+                if not decision.is_mime_type_supported():
+                    decision.download()
+                    return True
+
+            return False
+
+        def _on_create_popup(
+            self, _wv: WebKit2.WebView, navigation_action: WebKit2.NavigationAction
+        ) -> None:
+            req = navigation_action.get_request() if navigation_action else None
+            uri = req.get_uri() if req else ""
+            if uri and not is_allowed_zalo_host(uri):
+                self._open_external(uri)
+            elif uri and is_allowed_zalo_host(uri) and uri != "about:blank":
+                self.webview.load_uri(uri)
+            return None
+
+        def _on_permission_request(
+            self, _wv: WebKit2.WebView, request: WebKit2.PermissionRequest
+        ) -> bool:
+            if isinstance(request, WebKit2.NotificationPermissionRequest):
+                request.allow()
+                return True
+            if isinstance(request, WebKit2.UserMediaPermissionRequest):
+                dialog = Gtk.MessageDialog(
+                    transient_for=self.window,
+                    flags=Gtk.DialogFlags.MODAL,
+                    message_type=Gtk.MessageType.QUESTION,
+                    buttons=Gtk.ButtonsType.YES_NO,
+                    text="Cho phép Zalo Lite sử dụng Micro / Camera cho cuộc gọi?",
+                )
+                response = dialog.run()
+                dialog.destroy()
+                if response == Gtk.ResponseType.YES:
+                    request.allow()
+                else:
+                    request.deny()
+                return True
+            return False
+
+        def _on_download_started(
+            self, _ctx: WebKit2.WebContext, download: WebKit2.Download
+        ) -> None:
+            state: dict[str, str] = {"filename": "zalo-download"}
+
+            def _decide_dest(_dl: WebKit2.Download, suggested: str) -> bool:
+                dest = resolve_unique_download_path(get_downloads_dir(), suggested)
+                state["filename"] = dest.name
+                download.set_destination(GLib.filename_to_uri(str(dest), None))
+                return True
+
+            def _finished(_dl: WebKit2.Download) -> None:
+                self._send_notification(
+                    "Zalo Lite — Đã tải xuống", state["filename"]
+                )
+
+            def _failed(_dl: WebKit2.Download, error: GLib.Error) -> None:
+                print(f"Lỗi tải file Zalo: {error.message}", file=sys.stderr)
+
+            download.connect("decide-destination", _decide_dest)
+            download.connect("finished", _finished)
+            download.connect("failed", _failed)
+
+        def _on_web_process_terminated(
+            self, _wv: WebKit2.WebView, reason: WebKit2.WebProcessTerminationReason
+        ) -> None:
+            print(
+                f"WebKit process terminated ({reason}), reloading Zalo...",
+                file=sys.stderr,
+            )
+            GLib.timeout_add_seconds(
+                1, lambda: (self.webview.load_uri(ZALO_URL), False)[1]
+            )
+
+        def _adjust_zoom(self, delta: float | None = None) -> None:
+            if delta is None:
+                next_zoom = 1.0
+            else:
+                next_zoom = max(
+                    0.5, min(2.5, round(self.settings.zoom_level + delta, 2))
+                )
+            self.settings.zoom_level = next_zoom
+            self.webview.set_zoom_level(next_zoom)
+            self.settings_store.save()
+
+        def _paste_clipboard_image_if_available(self) -> bool:
+            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            if (
+                clipboard.wait_is_image_available()
+                and not clipboard.wait_is_text_available()
+            ):
+                pixbuf = clipboard.wait_for_image()
+                if pixbuf is not None:
+                    ok, png_bytes = pixbuf.save_to_bufferv("png", [], [])
+                    if ok and png_bytes:
+                        b64 = base64.b64encode(png_bytes).decode("ascii")
+                        self.webview.evaluate_javascript(
+                            f"window.__zaloLitePastePngBase64({json.dumps(b64)});",
+                            -1,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                        )
+                        return True
+            return False
+
+        def _on_key_press(self, _win: Gtk.Widget, event: Gdk.EventKey) -> bool:
+            mods = event.state & Gtk.accelerator_get_default_mod_mask()
+            ctrl = bool(mods & Gdk.ModifierType.CONTROL_MASK)
+            shift = bool(mods & Gdk.ModifierType.SHIFT_MASK)
+            alt = bool(mods & Gdk.ModifierType.MOD1_MASK)
+            key = Gdk.keyval_to_lower(event.keyval)
+
+            if ctrl and not shift and not alt and key == Gdk.KEY_v:
+                return self._paste_clipboard_image_if_available()
+
+            if ctrl and shift and not alt and key == Gdk.KEY_m:
+                self.set_focus_mode(not self.settings.focus_mode)
+                return True
+
+            if ctrl and shift and not alt and key == Gdk.KEY_d:
+                self.set_dark_mode(not self.settings.dark_mode)
+                return True
+
+            if (ctrl and not shift and not alt and key == Gdk.KEY_r) or (
+                not ctrl and not shift and not alt and event.keyval == Gdk.KEY_F5
+            ):
+                self.webview.reload()
+                return True
+
+            if ctrl and not alt and event.keyval in (
+                Gdk.KEY_plus,
+                Gdk.KEY_equal,
+                Gdk.KEY_KP_Add,
+            ):
+                self._adjust_zoom(0.1)
+                return True
+
+            if ctrl and not alt and event.keyval in (
+                Gdk.KEY_minus,
+                Gdk.KEY_underscore,
+                Gdk.KEY_KP_Subtract,
+            ):
+                self._adjust_zoom(-0.1)
+                return True
+
+            if ctrl and not shift and not alt and event.keyval in (
+                Gdk.KEY_0,
+                Gdk.KEY_KP_0,
+            ):
+                self._adjust_zoom(None)
+                return True
+
+            if ctrl and not shift and not alt and key == Gdk.KEY_w:
+                self._on_window_delete()
+                return True
+
+            if ctrl and not shift and not alt and key == Gdk.KEY_q:
+                self.quit_app()
+                return True
+
+            return False
+
+    GLib.set_prgname(PRG_NAME)
+    GLib.set_application_name(APP_NAME)
+    app = ZaloLiteApp(minimized=start_minimized)
+    return app.run([])
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for Zalo Lite."""
+    parser = argparse.ArgumentParser(
+        prog=PRG_NAME,
+        description="Zalo Lite — minimalist native Ubuntu desktop client for chat.zalo.me",
+    )
+    parser.add_argument(
+        "--chrome",
+        action="store_true",
+        help="Launch isolated Google Chrome --app mode (recommended for heavy video calls)",
+    )
+    parser.add_argument(
+        "--minimized",
+        action="store_true",
+        help="Start minimized in the Ubuntu System Tray",
+    )
+    parser.add_argument(
+        "--quit",
+        action="store_true",
+        help="Quit a running Zalo Lite background instance cleanly",
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Run offscreen WebKit2GTK + tray + settings verification and exit",
+    )
+    args = parser.parse_args(argv)
+
+    if args.chrome:
+        return _launch_chrome_mode(detach=False)
+    if args.quit:
+        return _quit_running_instance()
+    if args.self_test:
+        return _run_self_test()
+    return _build_and_run_app(start_minimized=args.minimized)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
