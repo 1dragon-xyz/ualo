@@ -59,6 +59,7 @@ from uzalo.desktop_patches import (
     patch_zcall_incoming_js,
     patch_zcall_window_js,
 )
+from uzalo.injected import build_bridge_js
 from uzalo.ui_attention import run_attention_ui_smoke_test
 
 
@@ -775,6 +776,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn("global.__uzaloPlayNotifySound", patched)
         self.assertIn("global.__uzaloFocusMainWindow", patched)
         self.assertIn("global.__uzaloAttention", patched)
+        self.assertIn("handleV2Notification", patched)
         self.assertIn('"linux"===process.platform', patched)
 
         patched_again, changed_again = patch_main_dist_js(patched)
@@ -814,14 +816,18 @@ class CoreHelpersTest(unittest.TestCase):
 
             d1 = engine.evaluate_message("Lan", "Tin 1", now_ts=1000)
             self.assertTrue(d1.allow_visual and d1.allow_sound and d1.allow_flash)
+            self.assertEqual(d1.urgency, "normal")
+            self.assertEqual(d1.item_id, "msg:lan")
             d2 = engine.evaluate_message("Lan", "Tin 2", now_ts=1002)
             self.assertFalse(d2.allow_visual or d2.allow_sound)
+            self.assertEqual(d2.urgency, "low")
             self.assertEqual(d2.coalesced_count, 2)
             d_other = engine.evaluate_message("Minh", "Chào", now_ts=1004)
             self.assertTrue(d_other.allow_visual and d_other.allow_flash)
             self.assertFalse(d_other.allow_sound)  # global 8s cooldown
             d3 = engine.evaluate_message("Lan", "Tin 3", now_ts=1012)
             self.assertTrue(d3.allow_visual and d3.allow_sound)
+            self.assertEqual(d3.urgency, "normal")
             self.assertIn("(3 tin)", d3.display_title)
 
             # Calm mode keeps calls non-focus-stealing and suppresses flash for normal chat
@@ -830,27 +836,36 @@ class CoreHelpersTest(unittest.TestCase):
             self.assertEqual(engine.evaluate_incoming_call("Minh", now_ts=1020).action, "calm")
             d_calm = engine.evaluate_message("Hoa", "Hello", now_ts=1030)
             self.assertTrue(d_calm.allow_visual)
+            self.assertEqual(d_calm.urgency, "normal")
             self.assertFalse(d_calm.allow_flash)
 
-            # Deep focus holds routine chat/1st call silently, passes VIP, urgent keywords & 2nd repeat call
+            # Deep focus holds routine chat/1st call silently (urgency=low), passes VIP, urgent keywords & 2nd repeat call
             store.settings.attention.mode = "deep_focus"
             store.save()
             d_quiet = engine.evaluate_message("Bình", "Tối đi ăn nhé", now_ts=2000)
             self.assertFalse(d_quiet.allow_visual or d_quiet.allow_sound)
             self.assertTrue(d_quiet.queued_for_digest)
+            self.assertEqual(d_quiet.urgency, "low")
+            d_quiet_2 = engine.evaluate_message("Bình", "Nhắn thêm", now_ts=2000.5)
+            self.assertEqual(d_quiet_2.urgency, "low")
+            self.assertIn("(2 tin)", d_quiet_2.display_title)
 
             d_vip = engine.evaluate_message("sếp an", "Xem giúp file", now_ts=2001)
             self.assertTrue(d_vip.allow_visual and d_vip.allow_sound and d_vip.allow_flash)
             self.assertEqual(d_vip.priority, "vip")
+            self.assertEqual(d_vip.urgency, "normal")
 
             d_urgent = engine.evaluate_message("Bình", "Việc GẤP cần ký ngay", now_ts=2002)
             self.assertTrue(d_urgent.allow_visual and d_urgent.allow_sound and d_urgent.urgent)
             self.assertEqual(d_urgent.priority, "critical")
+            self.assertEqual(d_urgent.urgency, "critical")
 
             c1 = engine.evaluate_incoming_call("Nam", now_ts=2010)
             self.assertEqual(c1.action, "silent")
             m1 = engine.evaluate_missed_call("Nam", video=True, now_ts=2015)
             self.assertFalse(m1.allow_visual)
+            self.assertEqual(m1.urgency, "low")
+            self.assertEqual(m1.item_id, "call:nam")
             c2 = engine.evaluate_incoming_call("Nam", now_ts=2060)  # 2nd call within 180s
             self.assertEqual(c2.action, "calm")
             self.assertTrue(c2.is_repeat_breakthrough)
@@ -867,6 +882,7 @@ class CoreHelpersTest(unittest.TestCase):
             dig1 = engine.check_due_digest(slot_dt)
             self.assertIsNotNone(dig1)
             self.assertIn("11:30", dig1.title)  # type: ignore[union-attr]
+            self.assertIn("Nhấn để mở UZalo.", dig1.body)  # type: ignore[union-attr]
             self.assertIsNone(engine.check_due_digest(slot_dt))
 
             # Snooze mode forces deep_focus even when configured mode is active
@@ -913,31 +929,41 @@ class CoreHelpersTest(unittest.TestCase):
             assert.strictEqual(r1.allowVisual, true);
             assert.strictEqual(r1.allowSound, true);
             assert.strictEqual(r1.allowFlash, false);
+            assert.strictEqual(r1.urgency, 'normal');
             clock += 3;
             const r2 = ctrl.evaluateMessage({{ title: 'An', body: 'Hello 2' }});
             assert.strictEqual(r2.allowVisual, false);
             assert.strictEqual(r2.allowSound, false);
+            assert.strictEqual(r2.urgency, 'low');
             assert.strictEqual(r2.coalescedCount, 2);
 
             // Switch to deep_focus, normal call silent, 2nd repeat call breaks through as calm
             ctrl.setMode('deep_focus');
-            assert.strictEqual(ctrl.evaluateMessage({{ title: 'Bình', body: 'Ngủ chưa' }}).allowVisual, false);
-            assert.strictEqual(ctrl.evaluateMessage({{ title: 'Bình', body: 'Gửi GẤP hộ anh' }}).urgent, true);
+            const q1 = ctrl.evaluateMessage({{ title: 'Bình', body: 'Ngủ chưa' }});
+            assert.strictEqual(q1.allowVisual, false);
+            assert.strictEqual(q1.urgency, 'low');
+            const u1 = ctrl.evaluateMessage({{ title: 'Bình', body: 'Gửi GẤP hộ anh' }});
+            assert.strictEqual(u1.urgent, true);
+            assert.strictEqual(u1.urgency, 'critical');
             assert.strictEqual(ctrl.evaluateIncomingCall({{ name: 'Khách' }}).action, 'silent');
-            assert.strictEqual(ctrl.evaluateMissedCall({{ name: 'Khách', video: false }}).allowVisual, false);
+            const mc = ctrl.evaluateMissedCall({{ name: 'Khách', video: false }});
+            assert.strictEqual(mc.allowVisual, false);
+            assert.strictEqual(mc.urgency, 'low');
             clock += 45;
             const c2 = ctrl.evaluateIncomingCall({{ name: 'Khách' }});
             assert.strictEqual(c2.action, 'calm');
             assert.strictEqual(c2.isRepeatBreakthrough, true);
 
             const menu = ctrl.getTrayMenuItems({{}});
-            assert.ok(menu[0].label.includes('Quick Glance'));
+            assert.ok(menu.every((it) => !(it.label || '').includes('Quick Glance')));
+            assert.ok(menu.some((it) => (it.label || '').includes('Cài đặt Tập trung')));
             ctrl.playNotifySound();
             assert.strictEqual(sounds.length, 1);
 
             const digestDt = new Date(2026, 11, 15, 11, 30, 0);
             const dig = ctrl.checkDueDigest(digestDt);
             assert.ok(dig && dig.title.includes('11:30'));
+            assert.ok(dig.body.includes('Nhấn để mở UZalo.'));
             assert.strictEqual(ctrl.checkDueDigest(digestDt), null);
             """
             proc = subprocess.run(
@@ -1067,6 +1093,210 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn("app-zalo-*.scope", list_cmds[0])
         stop_cmds = [c for c in recorded_cmds if "stop" in c and "app-uzalo-123.scope" in c]
         self.assertEqual(len(stop_cmds), 1)
+
+    def test_runtime_persistent_notifications_and_thread_routing_node(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+        js_path = Path(__file__).resolve().parent.parent / "uzalo" / "runtime" / "uzalo_attention.js"
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = f"""
+            const assert = require('assert');
+            const vm = require('vm');
+            const {{ EventEmitter }} = require('events');
+            const {{ createAttentionController }} = require({json.dumps(str(js_path))});
+
+            let clock = 1000;
+            const spawnedNotifs = [];
+            class MockNotification extends EventEmitter {{
+              constructor(opts) {{
+                super();
+                this.opts = opts;
+                this.closed = false;
+                this.shown = false;
+                spawnedNotifs.push(this);
+              }}
+              show() {{ this.shown = true; }}
+              close() {{
+                if (!this.closed) {{
+                  this.closed = true;
+                  this.emit('close');
+                }}
+              }}
+              static isSupported() {{ return true; }}
+            }}
+
+            const sentIpcs = [];
+            let shownCount = 0;
+            const wcEmitter = new EventEmitter();
+            let capturedGuard = '';
+            const mockMainWin = {{
+              zcallWindow: false,
+              isDestroyed: () => false,
+              getTitle: () => 'UZalo',
+              isMinimized: () => true,
+              restore: () => {{}},
+              isVisible: () => false,
+              show: () => {{}},
+              focus: () => {{}},
+              moveTop: () => {{}},
+              webContents: {{
+                send: (ch, payload) => sentIpcs.push([ch, payload]),
+                on: (ev, fn) => wcEmitter.on(ev, fn),
+                getURL: () => 'file:///tmp/app/pc-dist/compact-app.html',
+                executeJavaScript: (code) => {{ capturedGuard = code; return Promise.resolve(); }}
+              }}
+            }};
+            const appEmitter = new EventEmitter();
+            const BrowserWindow = {{ getAllWindows: () => [mockMainWin] }};
+            const ipcListeners = {{}};
+            const ipcMain = {{ on: (ch, fn) => {{ ipcListeners[ch] = fn; }} }};
+
+            const ctrl = createAttentionController({{
+              settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
+              inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
+              nowFn: () => clock,
+              allowSoundOnNonLinux: true,
+              execFileFn: (_f, _a, _o, cb) => cb && cb(null)
+            }});
+            ctrl.register({{
+              app: appEmitter,
+              ipcMain,
+              BrowserWindow,
+              Notification: MockNotification,
+              showMainWindow: () => {{ shownCount += 1; }}
+            }});
+            appEmitter.emit('browser-window-created', null, mockMainWin);
+            wcEmitter.emit('dom-ready');
+            assert.ok(capturedGuard.includes('__uzaloAttentionGuardInstalled'));
+
+            // 1. V2 DM notification -> normal urgency; coalesced follow-up replaces card WITHOUT dismissing itemId
+            const r1 = ctrl.handleV2Notification({{ title: 'WheyShopvn', body: 'Ưu đãi 1', tag: '2197089468845811792' }});
+            assert.strictEqual(r1.handledInMain, true);
+            assert.strictEqual(spawnedNotifs.length, 1);
+            assert.strictEqual(spawnedNotifs[0].opts.urgency, 'normal');
+
+            clock += 3;
+            const r2 = ctrl.handleV2Notification({{ title: 'WheyShopvn', body: 'Ưu đãi 2', tag: '2197089468845811792' }});
+            assert.strictEqual(r2.urgency, 'low');
+            assert.strictEqual(spawnedNotifs.length, 2);
+            assert.strictEqual(spawnedNotifs[0].closed, true);
+            assert.strictEqual(spawnedNotifs[1].opts.title, 'WheyShopvn (2 tin)');
+            assert.strictEqual(ctrl.getPendingItems().length, 1);
+            assert.strictEqual(ctrl.getPendingItems()[0].count, 2);
+
+            // 2. Clicking card jumps straight to thread & dismisses item
+            spawnedNotifs[1].emit('click');
+            assert.strictEqual(shownCount, 1);
+            assert.deepStrictEqual(sentIpcs[0], ['noti-click', {{ tag: '2197089468845811792', isGroup: false }}]);
+            assert.strictEqual(ctrl.getPendingItems().length, 0);
+
+            // 3. Group notification in deep_focus posts urgency: 'low' and opens with isGroup: true
+            ctrl.setMode('deep_focus');
+            const g1 = ctrl.handleV2Notification({{ title: 'Nhóm Dev', body: 'Ping', tag: 'g6463610203487363486' }});
+            assert.strictEqual(g1.urgency, 'low');
+            assert.strictEqual(spawnedNotifs.length, 3);
+            assert.strictEqual(spawnedNotifs[2].opts.urgency, 'low');
+            spawnedNotifs[2].emit('click');
+            assert.deepStrictEqual(sentIpcs[1], ['noti-click', {{ tag: 'g6463610203487363486', isGroup: true }}]);
+
+            // 4. User closing notification in Ubuntu Notification Center dismisses inbox item
+            ctrl.handleV2Notification({{ title: 'Lan', body: 'Xin chào', tag: '112233' }});
+            assert.strictEqual(ctrl.getPendingItems().length, 1);
+            spawnedNotifs[3].close();
+            assert.strictEqual(ctrl.getPendingItems().length, 0);
+
+            // 5. V1 guard returns StubNotif when handledInMain=true so 10s auto-close cannot erase OS card
+            const nativeCreated = [];
+            class NativeNotif {{
+              constructor(t, o) {{ nativeCreated.push([t, o]); }}
+              static requestPermission() {{ return Promise.resolve('granted'); }}
+            }}
+            NativeNotif.permission = 'granted';
+            const guardWin = {{
+              Notification: NativeNotif,
+              __uzaloAttentionBridge: {{
+                evaluateV1Notification: (payload) => {{
+                  const ev = {{ returnValue: null }};
+                  ipcListeners['uzalo-attention:v1-notify'](ev, payload);
+                  return ev.returnValue;
+                }}
+              }}
+            }};
+            guardWin.window = guardWin;
+            vm.runInNewContext(capturedGuard, guardWin);
+            const v1Inst = new guardWin.Notification('Bạn B', {{ body: 'GẤP xem ngay', tag: '998877' }});
+            assert.strictEqual(nativeCreated.length, 0);
+            assert.strictEqual(spawnedNotifs.length, 5);
+            assert.strictEqual(spawnedNotifs[4].opts.urgency, 'critical');
+            v1Inst.addEventListener('click', () => {{}});
+            v1Inst.close();
+            assert.strictEqual(spawnedNotifs[4].closed, false);
+            assert.strictEqual(ctrl.getPendingItems().length, 1);
+            spawnedNotifs[4].emit('click');
+            assert.deepStrictEqual(sentIpcs[2], ['noti-click', {{ tag: '998877', isGroup: false }}]);
+
+            // 6. Missed call in deep_focus non-VIP posts urgency: 'low' persistent notification
+            const mcRes = ctrl.handleMissedCallNotification({{ state: {{ name: 'Khách Lạ', video: true }} }});
+            assert.strictEqual(mcRes.handledInMain, true);
+            assert.strictEqual(mcRes.urgency, 'low');
+            assert.strictEqual(spawnedNotifs.length, 6);
+            assert.strictEqual(spawnedNotifs[5].opts.urgency, 'low');
+            assert.ok(spawnedNotifs[5].opts.title.includes('Khách Lạ'));
+            """
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_web_bridge_js_notification_click_dispatch_node(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+        bridge_js = build_bridge_js(True, False, True)
+        driver = f"""
+        const assert = require('assert');
+        const vm = require('vm');
+        const posted = [];
+        class NativeNotif {{
+          static requestPermission() {{ return Promise.resolve('granted'); }}
+        }}
+        NativeNotif.permission = 'granted';
+        const sandbox = {{
+          document: {{
+            readyState: 'complete',
+            documentElement: {{ classList: {{ toggle: () => {{}} }} }},
+            querySelector: () => null,
+            addEventListener: () => {{}},
+            body: null
+          }},
+          localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+          webkit: {{ messageHandlers: {{ uzalo: {{ postMessage: (m) => posted.push(JSON.parse(m)) }} }} }},
+          Notification: NativeNotif,
+          setInterval: () => 0,
+        }};
+        sandbox.window = sandbox;
+        vm.runInNewContext({json.dumps(bridge_js)}, sandbox);
+
+        let onclickCalls = 0;
+        let listenerCalls = 0;
+        const notif = new sandbox.Notification('WheyShopvn', {{ body: 'ƯU ĐÃI', tag: '2197089468845811792' }});
+        notif.onclick = () => {{ onclickCalls += 1; }};
+        notif.addEventListener('click', () => {{ listenerCalls += 1; }});
+
+        assert.strictEqual(posted.length, 1);
+        assert.strictEqual(posted[0].type, 'notify');
+        assert.strictEqual(posted[0].key, '2197089468845811792');
+
+        assert.strictEqual(sandbox.__uzaloOpenThread('2197089468845811792'), true);
+        assert.strictEqual(onclickCalls, 1);
+        assert.strictEqual(listenerCalls, 1);
+        assert.strictEqual(sandbox.__uzaloOpenThread('missing-key'), false);
+        """
+        proc = subprocess.run(
+            [node_bin, "-e", driver], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
 
 if __name__ == "__main__":

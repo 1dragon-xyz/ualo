@@ -498,6 +498,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._call_prompt_open = False
             self._unread_count = 0
             self._active_notifications: set[object] = set()
+            self._notifications_by_key: dict[str, object] = {}
 
             self.settings_store: SettingsStore
             self.attention: AttentionEngine
@@ -512,7 +513,6 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._tray_menu: Gtk.Menu | None = None
             self._focus_menu_item: Gtk.CheckMenuItem | None = None
             self._dark_menu_item: Gtk.CheckMenuItem | None = None
-            self._glance_menu_item: Gtk.MenuItem | None = None
             self._snooze_menu_item: Gtk.MenuItem | None = None
             self._snooze_cancel_item: Gtk.MenuItem | None = None
             self._att_mode_items: dict[str, Gtk.RadioMenuItem] = {}
@@ -598,7 +598,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self.header.pack_start(call_btn)
 
             self.mode_btn = Gtk.MenuButton(label="🌿 Cân bằng")
-            self.mode_btn.set_tooltip_text("Chế độ chú ý, Xem nhanh & Tạm yên lặng")
+            self.mode_btn.set_tooltip_text("Chế độ chú ý, Tạm yên lặng & Cài đặt Tập trung")
             mode_pop = Gtk.Popover()
             pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             pop_box.set_border_width(8)
@@ -616,9 +616,6 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 sb.connect("clicked", lambda _w, m=s_mins, p=mode_pop: (p.popdown(), self._snooze_attention(m)))
                 pop_box.pack_start(sb, False, False, 0)
             pop_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-            gb = Gtk.ModelButton(text="👁 Xem nhanh (Quick Glance)")
-            gb.connect("clicked", lambda _w, p=mode_pop: (p.popdown(), _spawn_attention_ui("glance")))
-            pop_box.pack_start(gb, False, False, 0)
             setb = Gtk.ModelButton(text="⚙ Cài đặt Tập trung...")
             setb.connect("clicked", lambda _w, p=mode_pop: (p.popdown(), _spawn_attention_ui("settings")))
             pop_box.pack_start(setb, False, False, 0)
@@ -724,10 +721,6 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             toggle_item.connect("activate", lambda *_: self.toggle_window())
             menu.append(toggle_item)
 
-            self._glance_menu_item = Gtk.MenuItem(label="Xem nhanh (Quick Glance)")
-            self._glance_menu_item.connect("activate", lambda *_: _spawn_attention_ui("glance"))
-            menu.append(self._glance_menu_item)
-
             menu.append(Gtk.SeparatorMenuItem())
 
             self._att_mode_items = {}
@@ -757,7 +750,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._snooze_menu_item.set_submenu(snooze_sub)
             menu.append(self._snooze_menu_item)
 
-            att_settings_item = Gtk.MenuItem(label="⚙ Cài đặt Tập trung & Thông báo...")
+            att_settings_item = Gtk.MenuItem(label="⚙ Cài đặt Tập trung · Thông báo...")
             att_settings_item.connect("activate", lambda *_: _spawn_attention_ui("settings"))
             menu.append(att_settings_item)
 
@@ -845,12 +838,6 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 self.mode_btn.set_label(
                     f"{mode_short} ({pending})" if pending else mode_short
                 )
-            if self._glance_menu_item is not None:
-                self._glance_menu_item.set_label(
-                    f"Xem nhanh (Quick Glance · {pending} chờ)"
-                    if pending
-                    else "Xem nhanh (Quick Glance)"
-                )
             self._syncing_controls = True
             try:
                 for k, ritem in self._att_mode_items.items():
@@ -864,13 +851,24 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._refresh_attention_ui()
             digest = self.attention.check_due_digest()
             if digest is not None:
+                def _on_digest_activate() -> None:
+                    pending_items = self.attention.inbox_store.list_items(
+                        include_dismissed=False
+                    )
+                    if len(pending_items) == 1:
+                        sole_tag = str(pending_items[0].get("tag") or "").strip()
+                        if sole_tag and not sole_tag.startswith("call:"):
+                            self.open_thread(sole_tag)
+                            return
+                    self.show_window()
+
                 self._send_notification(
                     digest.title,
                     digest.body,
                     category="im.received",
-                    urgent=False,
+                    urgency="normal",
                     play_sound=False,
-                    on_activate=lambda: _spawn_attention_ui("glance"),
+                    on_activate=_on_digest_activate,
                 )
             return True
 
@@ -990,6 +988,13 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             except Exception as exc:
                 print(f"Không thể mở thư mục Tải xuống: {exc}", file=sys.stderr)
 
+        def open_thread(self, key: str) -> None:
+            self.show_window()
+            clean_key = (key or "").strip()
+            if clean_key:
+                js = f"window.__uzaloOpenThread && window.__uzaloOpenThread({json.dumps(clean_key)});"
+                self.webview.evaluate_javascript(js, -1, None, None, None, None, None)
+
         def _send_notification(
             self,
             title: str,
@@ -997,27 +1002,54 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             *,
             category: str = "im.received",
             urgent: bool = False,
+            urgency: str | None = None,
             play_sound: bool = False,
+            replace_key: str | None = None,
             on_activate: object | None = None,
+            on_close: object | None = None,
         ) -> None:
             try:
+                if replace_key:
+                    prev = self._notifications_by_key.pop(replace_key, None)
+                    if prev is not None:
+                        self._active_notifications.discard(prev)
+                        try:
+                            prev.close()
+                        except Exception:
+                            pass
+
+                eff_urgency = urgency or ("critical" if urgent else "normal")
+                urgency_map = {
+                    "low": Notify.Urgency.LOW,
+                    "normal": Notify.Urgency.NORMAL,
+                    "critical": Notify.Urgency.CRITICAL,
+                }
                 notif = Notify.Notification.new(
                     title, body, str(self.icons["png_128"])
                 )
                 notif.set_hint("desktop-entry", GLib.Variant("s", PRG_NAME))
                 notif.set_hint("category", GLib.Variant("s", category))
-                notif.set_urgency(
-                    Notify.Urgency.CRITICAL if urgent else Notify.Urgency.NORMAL
-                )
+                notif.set_urgency(urgency_map.get(eff_urgency, Notify.Urgency.NORMAL))
                 activate_cb = on_activate if callable(on_activate) else self.show_window
                 notif.add_action(
                     "default",
                     "Mở UZalo",
-                    lambda _n, _a, _u=None: GLib.idle_add(activate_cb),
+                    lambda _n, _a, _u=None: GLib.idle_add(lambda: (activate_cb(), False)[1]),
                     None,
                 )
-                self._active_notifications.add(notif)
-                notif.connect("closed", lambda n: self._active_notifications.discard(n))
+                if replace_key:
+                    self._notifications_by_key[replace_key] = notif
+                else:
+                    self._active_notifications.add(notif)
+
+                def _handle_closed(n: object) -> None:
+                    self._active_notifications.discard(n)
+                    if replace_key and self._notifications_by_key.get(replace_key) is n:
+                        self._notifications_by_key.pop(replace_key, None)
+                        if callable(on_close):
+                            GLib.idle_add(lambda: (on_close(), False)[1])
+
+                notif.connect("closed", _handle_closed)
                 if play_sound:
                     notif.set_hint(
                         "sound-name", GLib.Variant("s", "message-new-instant")
@@ -1100,20 +1132,35 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 self._update_unread_state(str(data.get("title") or ""))
             elif msg_type == "notify":
                 if not self.window.is_active():
+                    raw_title = str(data.get("title") or APP_NAME)
+                    raw_tag = str(data.get("tag") or "")
+                    notif_key = str(data.get("key") or raw_tag or raw_title)
                     decision = self.attention.evaluate_message(
-                        str(data.get("title") or APP_NAME),
+                        raw_title,
                         str(data.get("body") or ""),
-                        tag=str(data.get("tag") or ""),
+                        tag=raw_tag,
                         silent=bool(data.get("silent")),
                     )
                     self._refresh_attention_ui()
-                    if decision.allow_visual:
-                        self._send_notification(
-                            decision.display_title,
-                            decision.display_body,
-                            urgent=decision.urgent,
-                            play_sound=decision.allow_sound,
-                        )
+
+                    def _activate() -> None:
+                        self.attention.inbox_store.dismiss_item(decision.item_id)
+                        self.open_thread(notif_key)
+                        self._refresh_attention_ui()
+
+                    def _closed() -> None:
+                        self.attention.inbox_store.dismiss_item(decision.item_id)
+                        self._refresh_attention_ui()
+
+                    self._send_notification(
+                        decision.display_title,
+                        decision.display_body,
+                        urgency=decision.urgency,
+                        play_sound=decision.allow_sound,
+                        replace_key=notif_key,
+                        on_activate=_activate,
+                        on_close=_closed,
+                    )
                     if decision.allow_flash:
                         self.window.set_urgency_hint(True)
             elif msg_type == "call_requested":
@@ -1340,17 +1387,16 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
     return app.run([])
 
 
-def _spawn_attention_ui(tab: str) -> None:
-    """Launch Quick Glance or Focus Settings window in a clean child environment."""
+def _spawn_attention_ui(tab: str = "settings") -> None:
+    """Launch Focus Settings window in a clean child environment."""
     clean_env = os.environ.copy()
     for var in ("LD_LIBRARY_PATH", "GSETTINGS_SCHEMA_DIR", "APPDIR", "APPIMAGE"):
         clean_env.pop(var, None)
     uzalo_bin = Path.home() / ".local" / "bin" / "uzalo"
-    flag = "--settings" if tab == "settings" else "--glance"
     cmd = (
-        [str(uzalo_bin), flag]
+        [str(uzalo_bin), "--settings"]
         if uzalo_bin.is_file() and os.access(uzalo_bin, os.X_OK)
-        else [sys.executable, "-m", "uzalo.ui_attention", tab]
+        else [sys.executable, "-m", "uzalo.ui_attention", "settings"]
     )
     try:
         subprocess.Popen(
@@ -1420,7 +1466,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--glance",
         action="store_true",
-        help="Open Quick Glance priority inbox window",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--settings",
@@ -1472,11 +1518,7 @@ def main(argv: list[str] | None = None) -> int:
         return _apply_mode_cli(args.mode)
     if args.snooze is not None:
         return _apply_snooze_cli(args.snooze)
-    if args.glance:
-        from uzalo.ui_attention import run_attention_ui
-
-        return run_attention_ui(initial_tab="glance")
-    if args.settings:
+    if args.glance or args.settings:
         from uzalo.ui_attention import run_attention_ui
 
         return run_attention_ui(initial_tab="settings")

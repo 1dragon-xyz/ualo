@@ -103,6 +103,8 @@ class MessageDecision:
     display_title: str
     display_body: str
     queued_for_digest: bool
+    urgency: str = "normal"
+    item_id: str = ""
 
 
 @dataclass
@@ -124,6 +126,8 @@ class MissedCallDecision:
     allow_flash: bool
     priority: str
     reason: str
+    urgency: str = "normal"
+    item_id: str = ""
 
 
 @dataclass
@@ -147,7 +151,7 @@ def _better_priority(first: str, second: str) -> str:
 
 
 class InboxStore:
-    """Atomic 0o600 JSON triage inbox shared between Desktop, Web, and Quick Glance."""
+    """Atomic 0o600 JSON triage inbox shared between Desktop, Web, and break-time digests."""
 
     def __init__(self, path: Path = ATTENTION_INBOX_PATH) -> None:
         self.path = path
@@ -401,6 +405,10 @@ class AttentionEngine:
             now_ts=now_int,
         )
         total_pending = int(inbox_entry.get("count") or 1)
+        prefix = "[Khẩn] " if priority == "critical" else ("[VIP] " if priority == "vip" else "")
+        count_suffix = f" ({total_pending} tin)" if total_pending > 1 else ""
+        display_title = f"{prefix}{sender}{count_suffix}"
+        display_body = snippet or "Tin nhắn mới"
 
         eff_mode, _ = self.effective_mode(now)
         is_breakthrough = priority in ("critical", "vip")
@@ -414,9 +422,11 @@ class AttentionEngine:
                 priority=priority,
                 reason=reason,
                 coalesced_count=total_pending,
-                display_title=sender,
-                display_body=snippet,
+                display_title=display_title,
+                display_body=display_body,
                 queued_for_digest=True,
+                urgency="low",
+                item_id=item_id,
             )
 
         coalesce_sec = (
@@ -464,10 +474,7 @@ class AttentionEngine:
         else:
             allow_flash = allow_visual and is_breakthrough
 
-        prefix = "[Khẩn] " if priority == "critical" else ("[VIP] " if priority == "vip" else "")
-        count_suffix = f" ({total_pending} tin)" if total_pending > 1 else ""
-        display_title = f"{prefix}{sender}{count_suffix}"
-        display_body = snippet or "Tin nhắn mới"
+        urgency = "critical" if priority == "critical" else ("normal" if allow_visual else "low")
 
         return MessageDecision(
             allow_visual=allow_visual,
@@ -480,6 +487,8 @@ class AttentionEngine:
             display_title=display_title,
             display_body=display_body,
             queued_for_digest=False,
+            urgency=urgency,
+            item_id=item_id,
         )
 
     def evaluate_incoming_call(
@@ -537,7 +546,7 @@ class AttentionEngine:
         video: bool = False,
         now_ts: float | None = None,
     ) -> MissedCallDecision:
-        """Always record missed call in Quick Glance inbox; notify immediately unless Deep Focus non-VIP."""
+        """Always record missed call in triage inbox; notify via Ubuntu Notifications (urgency=low in Deep Focus non-VIP)."""
         now = time.time() if now_ts is None else float(now_ts)
         now_int = int(now)
         display_caller = (caller or inviter or "Ai đó").strip()
@@ -545,12 +554,13 @@ class AttentionEngine:
         vip_hit = self._matches_any((caller, inviter), self.cfg.vip_contacts)
         eff_mode, _ = self.effective_mode(now)
 
+        item_id = f"call:{caller_key}"
         priority = "missed_call"
         reason = f"Cuộc gọi {'video ' if video else ''}nhỡ" + (
             f" · VIP: {vip_hit}" if vip_hit else ""
         )
         self.inbox_store.record_event(
-            item_id=f"call:{caller_key}",
+            item_id=item_id,
             kind="missed_call",
             priority=priority,
             sender=display_caller,
@@ -560,10 +570,22 @@ class AttentionEngine:
         )
 
         if eff_mode == "deep_focus" and vip_hit is None:
-            return MissedCallDecision(False, False, False, priority, reason)
+            return MissedCallDecision(
+                False, False, False, priority, reason, urgency="low", item_id=item_id
+            )
         if eff_mode == "active":
-            return MissedCallDecision(True, True, True, priority, reason)
-        return MissedCallDecision(True, vip_hit is not None, vip_hit is not None, priority, reason)
+            return MissedCallDecision(
+                True, True, True, priority, reason, urgency="normal", item_id=item_id
+            )
+        return MissedCallDecision(
+            True,
+            vip_hit is not None,
+            vip_hit is not None,
+            priority,
+            reason,
+            urgency="normal",
+            item_id=item_id,
+        )
 
     def check_due_digest(self, now_dt: datetime | None = None) -> DigestSummary | None:
         """Return a Break-time Digest summary once per scheduled HH:MM slot when pending > 0."""
@@ -599,7 +621,7 @@ class AttentionEngine:
             parts.append(f"{vip_count} VIP/Khẩn")
         summary_line = " · ".join(parts)
         if top_names:
-            summary_line = f"{summary_line} ({top_names}). Nhấn để mở Xem nhanh."
+            summary_line = f"{summary_line} ({top_names}). Nhấn để mở UZalo."
 
         return DigestSummary(
             slot=slot,

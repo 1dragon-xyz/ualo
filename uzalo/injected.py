@@ -94,6 +94,30 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
   }};
 
   // Bridge Web Notifications cleanly to Attention-governed native desktop notifications
+  var notifByKey = Object.create(null);
+  window.__uzaloOpenThread = function (key) {{
+    var n = notifByKey[String(key || "")];
+    if (!n) return false;
+    var invoked = false;
+    var evt = {{ type: "click", target: n, currentTarget: n, preventDefault: function () {{}} }};
+    if (typeof n.onclick === "function") {{
+      try {{ n.onclick.call(n, evt); invoked = true; }} catch (e) {{}}
+    }}
+    var list = (n._clickListeners || []).slice();
+    for (var i = 0; i < list.length; i++) {{
+      try {{
+        if (typeof list[i] === "function") {{
+          list[i].call(n, evt);
+          invoked = true;
+        }} else if (list[i] && typeof list[i].handleEvent === "function") {{
+          list[i].handleEvent(evt);
+          invoked = true;
+        }}
+      }} catch (e) {{}}
+    }}
+    return invoked;
+  }};
+
   if (typeof window.Notification === "function") {{
     var NativeNotification = window.Notification;
     var WrappedNotification = function (title, options) {{
@@ -102,17 +126,32 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
       this.body = opts.body ? String(opts.body) : "";
       this.tag = opts.tag ? String(opts.tag) : "";
       this.silent = !!opts.silent;
+      this.onclick = null;
+      this._clickListeners = [];
+      var key = this.tag || this.title;
+      notifByKey[key] = this;
       postToHost({{
         type: "notify",
         title: this.title,
         body: this.body,
         tag: this.tag,
+        key: key,
         silent: this.silent
       }});
     }};
     WrappedNotification.prototype.close = function () {{}};
-    WrappedNotification.prototype.addEventListener = function () {{}};
-    WrappedNotification.prototype.removeEventListener = function () {{}};
+    WrappedNotification.prototype.addEventListener = function (type, fn) {{
+      if (type === "click" && (typeof fn === "function" || (fn && typeof fn.handleEvent === "function"))) {{
+        if (this._clickListeners.indexOf(fn) === -1) {{
+          this._clickListeners.push(fn);
+        }}
+      }}
+    }};
+    WrappedNotification.prototype.removeEventListener = function (type, fn) {{
+      if (type === "click" && this._clickListeners) {{
+        this._clickListeners = this._clickListeners.filter(function (item) {{ return item !== fn; }});
+      }}
+    }};
     WrappedNotification.prototype.dispatchEvent = function () {{ return false; }};
     try {{
       Object.defineProperty(WrappedNotification, "permission", {{

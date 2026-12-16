@@ -456,14 +456,168 @@ function createAttentionController(options = {}) {
 		});
 	}
 
+	let NotificationRef = null;
+	let BrowserWindowRef = null;
+	let nativeImageRef = null;
+	let showMainWindowFn = null;
+	let onTrayMenuChangedFn = null;
+	const activeOsNotifs = new Map();
+
+	function dismissInboxItem(itemId) {
+		if (!itemId) return false;
+		const nowSec = Math.floor(nowFn());
+		const items = readInbox(nowSec);
+		let changed = false;
+		for (const it of items) {
+			if (it.id === itemId && it.dismissed_at === 0) {
+				it.dismissed_at = nowSec;
+				changed = true;
+			}
+		}
+		if (changed) {
+			atomicWriteJson(inboxPath, { version: 1, items });
+		}
+		return changed;
+	}
+
+	function findMainWindow() {
+		if (!BrowserWindowRef || typeof BrowserWindowRef.getAllWindows !== "function") {
+			return null;
+		}
+		return (
+			BrowserWindowRef.getAllWindows().find((w) => {
+				if (!w || w.isDestroyed() || w.zcallWindow) return false;
+				const title = typeof w.getTitle === "function" ? w.getTitle() : "";
+				return title !== "Shared Worker" && title !== "SQLite";
+			}) || null
+		);
+	}
+
+	function focusAndOpenThread(tag) {
+		if (typeof showMainWindowFn === "function") {
+			try {
+				showMainWindowFn();
+			} catch (_) {}
+		} else if (typeof global.__uzaloFocusMainWindow === "function") {
+			try {
+				global.__uzaloFocusMainWindow();
+			} catch (_) {}
+		}
+		const mw = findMainWindow();
+		if (mw) {
+			try {
+				if (typeof mw.isMinimized === "function" && mw.isMinimized()) mw.restore();
+				if (typeof mw.isVisible === "function" && !mw.isVisible()) mw.show();
+				if (typeof mw.focus === "function") mw.focus();
+				if (typeof mw.moveTop === "function") mw.moveTop();
+			} catch (_) {}
+			const cleanTag = typeof tag === "string" ? tag.trim() : "";
+			if (cleanTag && !cleanTag.startsWith("call:") && mw.webContents && typeof mw.webContents.send === "function") {
+				try {
+					mw.webContents.send("noti-click", {
+						tag: cleanTag,
+						isGroup: cleanTag.startsWith("g")
+					});
+				} catch (_) {}
+			}
+		}
+	}
+
+	function resolveNotificationIcon(rawIcon) {
+		if (rawIcon && typeof rawIcon === "object") {
+			if (typeof rawIcon.isEmpty !== "function" || !rawIcon.isEmpty()) {
+				return rawIcon;
+			}
+		}
+		if (typeof rawIcon === "string" && rawIcon) {
+			if (rawIcon.startsWith("data:")) {
+				if (nativeImageRef && typeof nativeImageRef.createFromDataURL === "function") {
+					try {
+						const img = nativeImageRef.createFromDataURL(rawIcon);
+						if (img && (typeof img.isEmpty !== "function" || !img.isEmpty())) {
+							return img;
+						}
+					} catch (_) {}
+				}
+			} else if (!rawIcon.startsWith("http://") && !rawIcon.startsWith("https://")) {
+				try {
+					if (fs.existsSync(rawIcon)) return rawIcon;
+				} catch (_) {}
+			}
+		}
+		const fallback = path.join(path.dirname(inboxPath), "tray-icons", "uzalo-128.png");
+		try {
+			if (fs.existsSync(fallback)) return fallback;
+		} catch (_) {}
+		return undefined;
+	}
+
+	function showOsNotification({ key, itemId = "", tag = "", title, body = "", icon = null, urgency = "normal", onFallbackClick = null } = {}) {
+		if (!NotificationRef || typeof NotificationRef.isSupported !== "function" || !NotificationRef.isSupported()) {
+			return false;
+		}
+		const notifKey = String(key || itemId || tag || title || "uzalo");
+		if (activeOsNotifs.has(notifKey)) {
+			const prev = activeOsNotifs.get(notifKey);
+			// Delete before closing so prev's close listener does not dismiss itemId during replacement.
+			activeOsNotifs.delete(notifKey);
+			try {
+				if (prev && typeof prev.close === "function") prev.close();
+			} catch (_) {}
+		}
+		const notif = new NotificationRef({
+			title: String(title || "UZalo"),
+			body: String(body || ""),
+			icon: resolveNotificationIcon(icon),
+			silent: true,
+			urgency: urgency || "normal"
+		});
+		activeOsNotifs.set(notifKey, notif);
+		notif.on("click", () => {
+			if (activeOsNotifs.get(notifKey) === notif) {
+				activeOsNotifs.delete(notifKey);
+			}
+			if (itemId) dismissInboxItem(itemId);
+			const cleanTag = typeof tag === "string" ? tag.trim() : "";
+			if (cleanTag && !cleanTag.startsWith("call:")) {
+				focusAndOpenThread(cleanTag);
+			} else {
+				focusAndOpenThread("");
+				if (typeof onFallbackClick === "function") {
+					try {
+						onFallbackClick();
+					} catch (_) {}
+				}
+			}
+			if (typeof onTrayMenuChangedFn === "function") onTrayMenuChangedFn();
+		});
+		notif.on("close", () => {
+			if (activeOsNotifs.get(notifKey) === notif) {
+				activeOsNotifs.delete(notifKey);
+				if (itemId) dismissInboxItem(itemId);
+				if (typeof onTrayMenuChangedFn === "function") onTrayMenuChangedFn();
+			}
+		});
+		try {
+			notif.show();
+			return true;
+		} catch (_) {
+			if (activeOsNotifs.get(notifKey) === notif) {
+				activeOsNotifs.delete(notifKey);
+			}
+			return false;
+		}
+	}
+
 	function evaluateMessage({ title, body = "", tag = "", silent = false } = {}) {
 		const now = nowFn();
 		const nowInt = Math.floor(now);
 		const sender = String(title || "UZalo").trim() || "UZalo";
 		const snippet = String(body || "").trim();
+		const cleanTag = String(tag || "").trim();
 		const { mode, cfg } = effectiveMode(now);
 		const { priority, reason } = classifyText(sender, snippet, cfg);
-		const normKey = normalizeMatchText(String(tag || sender)) || "unknown";
+		const normKey = normalizeMatchText(cleanTag || sender) || "unknown";
 		const itemId = `msg:${normKey}`;
 
 		const inboxEntry = recordInboxEvent({
@@ -472,11 +626,15 @@ function createAttentionController(options = {}) {
 			priority,
 			sender,
 			preview: snippet,
-			tag,
+			tag: cleanTag,
 			reason
 		}, nowInt);
 		const totalPending = inboxEntry.count;
 		const isBreakthrough = priority === "critical" || priority === "vip";
+		const prefix = priority === "critical" ? "[Khẩn] " : priority === "vip" ? "[VIP] " : "";
+		const suffix = totalPending > 1 ? ` (${totalPending} tin)` : "";
+		const displayTitle = `${prefix}${sender}${suffix}`;
+		const displayBody = snippet || "Tin nhắn mới";
 
 		if (mode === "deep_focus" && !isBreakthrough) {
 			return {
@@ -484,11 +642,14 @@ function createAttentionController(options = {}) {
 				allowSound: false,
 				allowFlash: false,
 				urgent: false,
+				urgency: "low",
 				priority,
 				reason,
 				coalescedCount: totalPending,
-				displayTitle: sender,
-				displayBody: snippet || "Tin nhắn mới",
+				itemId,
+				tag: cleanTag,
+				displayTitle,
+				displayBody,
 				queuedForDigest: true
 			};
 		}
@@ -519,19 +680,21 @@ function createAttentionController(options = {}) {
 		}
 
 		const allowFlash = mode === "active" ? allowVisual : allowVisual && isBreakthrough;
-		const prefix = priority === "critical" ? "[Khẩn] " : priority === "vip" ? "[VIP] " : "";
-		const suffix = totalPending > 1 ? ` (${totalPending} tin)` : "";
+		const urgency = priority === "critical" ? "critical" : allowVisual ? "normal" : "low";
 
 		return {
 			allowVisual,
 			allowSound,
 			allowFlash,
 			urgent: priority === "critical",
+			urgency,
 			priority,
 			reason,
 			coalescedCount: totalPending,
-			displayTitle: `${prefix}${sender}${suffix}`,
-			displayBody: snippet || "Tin nhắn mới",
+			itemId,
+			tag: cleanTag,
+			displayTitle,
+			displayBody,
 			queuedForDigest: false
 		};
 	}
@@ -594,28 +757,122 @@ function createAttentionController(options = {}) {
 		const { mode, cfg } = effectiveMode(now);
 		const caller = String((state && state.name) || (state && state.inviter) || "Ai đó").trim() || "Ai đó";
 		const inviter = String((state && state.inviter) || "");
+		const peerTag = String((state && (state.peerUid || state.uid || state.userId)) || "").trim();
 		const isVideo = Boolean(state && state.video);
 		const callerKey = normalizeMatchText(caller) || "unknown";
+		const itemId = `call:${callerKey}`;
 		const vipHit = matchesAny([caller, inviter], cfg.vip_contacts);
 		const reason = `Cuộc gọi ${isVideo ? "video " : ""}nhỡ` + (vipHit ? ` · VIP: ${vipHit}` : "");
 
-		recordInboxEvent({
-			id: `call:${callerKey}`,
+		const inboxEntry = recordInboxEvent({
+			id: itemId,
 			kind: "missed_call",
 			priority: "missed_call",
 			sender: caller,
 			preview: reason,
-			tag: `call:${callerKey}`,
+			tag: peerTag || itemId,
 			reason
 		}, nowInt);
+		const count = inboxEntry.count;
+		const prefix = vipHit ? "[VIP] " : "";
+		const suffix = count > 1 ? ` (${count} lần)` : "";
+		const displayTitle = `${prefix}Cuộc gọi nhỡ — ${caller}${suffix}`;
 
 		if (mode === "deep_focus" && !vipHit) {
-			return { allowVisual: false, allowSound: false, allowFlash: false, priority: "missed_call", reason };
+			return {
+				allowVisual: false,
+				allowSound: false,
+				allowFlash: false,
+				urgency: "low",
+				priority: "missed_call",
+				itemId,
+				peerTag,
+				count,
+				displayTitle,
+				displayBody: reason,
+				reason
+			};
 		}
 		if (mode === "active") {
-			return { allowVisual: true, allowSound: true, allowFlash: true, priority: "missed_call", reason };
+			return {
+				allowVisual: true,
+				allowSound: true,
+				allowFlash: true,
+				urgency: "normal",
+				priority: "missed_call",
+				itemId,
+				peerTag,
+				count,
+				displayTitle,
+				displayBody: reason,
+				reason
+			};
 		}
-		return { allowVisual: true, allowSound: Boolean(vipHit), allowFlash: Boolean(vipHit), priority: "missed_call", reason };
+		return {
+			allowVisual: true,
+			allowSound: Boolean(vipHit),
+			allowFlash: Boolean(vipHit),
+			urgency: "normal",
+			priority: "missed_call",
+			itemId,
+			peerTag,
+			count,
+			displayTitle,
+			displayBody: reason,
+			reason
+		};
+	}
+
+	function handleMessageNotification({ title, body = "", tag = "", icon = null, silent = false, onNativeClick = null } = {}) {
+		const decision = evaluateMessage({ title, body, tag, silent });
+		const cleanTag = String(tag || "").trim();
+		const handledInMain = showOsNotification({
+			key: cleanTag || decision.itemId,
+			itemId: decision.itemId,
+			tag: cleanTag,
+			title: decision.displayTitle,
+			body: decision.displayBody,
+			icon,
+			urgency: decision.urgency,
+			onFallbackClick: onNativeClick
+		});
+		if (decision.allowSound) playNotifySound();
+		if (decision.allowFlash && typeof global.__uzaloFlashMainWindow === "function") {
+			global.__uzaloFlashMainWindow();
+		}
+		if (typeof onTrayMenuChangedFn === "function") onTrayMenuChangedFn();
+		return { ...decision, handledInMain };
+	}
+
+	function handleV2Notification(opts = {}) {
+		return handleMessageNotification(opts);
+	}
+
+	function handleMissedCallNotification({ state = {}, locale = "vi", icon = null } = {}) {
+		const decision = evaluateMissedCall(state);
+		const caller = String((state && state.name) || (state && state.inviter) || (locale === "en" ? "Someone" : "Ai đó")).trim();
+		const isVideo = Boolean(state && state.video);
+		const title = locale === "en"
+			? `${decision.priority === "vip" ? "[VIP] " : ""}Missed call — ${caller}${decision.count > 1 ? ` (${decision.count}x)` : ""}`
+			: decision.displayTitle;
+		const body = locale === "en"
+			? `You missed a ${isVideo ? "video " : ""}call on UZalo · Click to open`
+			: `${decision.displayBody} · Nhấn để mở`;
+		const handledInMain = showOsNotification({
+			key: decision.itemId,
+			itemId: decision.itemId,
+			tag: decision.peerTag || "",
+			title,
+			body,
+			icon,
+			urgency: decision.urgency
+		});
+		if (decision.allowSound) playNotifySound();
+		if (decision.allowFlash && typeof global.__uzaloFlashMainWindow === "function") {
+			global.__uzaloFlashMainWindow();
+		}
+		if (typeof onTrayMenuChangedFn === "function") onTrayMenuChangedFn();
+		return { ...decision, handledInMain };
 	}
 
 	function checkDueDigest(nowDate = new Date()) {
@@ -643,7 +900,7 @@ function createAttentionController(options = {}) {
 		if (missedCount) parts.push(`${missedCount} cuộc gọi nhỡ`);
 		if (vipCount) parts.push(`${vipCount} VIP/Khẩn`);
 		let body = parts.join(" · ");
-		if (topNames) body += ` (${topNames}). Nhấn để mở Xem nhanh.`;
+		if (topNames) body += ` (${topNames}). Nhấn để mở UZalo.`;
 		return {
 			slot,
 			title: `UZalo — Tóm tắt giờ nghỉ (${hhmm})`,
@@ -699,10 +956,6 @@ function createAttentionController(options = {}) {
 
 	function getTrayMenuItems({ onChanged } = {}) {
 		const { mode, isSnoozed, snoozeUntil } = effectiveMode();
-		const pending = getPendingItems().length;
-		const glanceLabel = pending > 0
-			? `Xem nhanh (Quick Glance · ${pending} chờ)`
-			: "Xem nhanh (Quick Glance)";
 		const refresh = () => {
 			if (typeof onChanged === "function") onChanged();
 		};
@@ -741,11 +994,6 @@ function createAttentionController(options = {}) {
 		}
 
 		return [
-			{
-				label: glanceLabel,
-				click: () => spawnUzaloUi("--glance")
-			},
-			{ type: "separator" },
 			{
 				label: "⚡ Tương tác nhanh (Active)",
 				type: "radio",
@@ -827,11 +1075,12 @@ function createAttentionController(options = {}) {
             title: String(title || "UZalo"),
             body: opts.body ? String(opts.body) : "",
             tag: opts.tag ? String(opts.tag) : "",
+            icon: typeof opts.icon === "string" ? opts.icon : "",
             silent: !soundRequested
           });
         } catch (_) {}
       }
-      if (decision && !decision.allowVisual) {
+      if (decision && (decision.handledInMain || !decision.allowVisual)) {
         return new StubNotif(title, opts);
       }
       const nextTitle = decision && decision.displayTitle ? decision.displayTitle : title;
@@ -871,8 +1120,13 @@ function createAttentionController(options = {}) {
 		win.webContents.on("dom-ready", injectIfMain);
 	}
 
-	function register({ app, ipcMain, BrowserWindow, powerMonitor, Notification, onTrayMenuChanged, rebuildTray } = {}) {
+	function register({ app, ipcMain, BrowserWindow, powerMonitor, Notification, nativeImage, onTrayMenuChanged, rebuildTray, showMainWindow } = {}) {
 		global.__uzaloAttention = api;
+		NotificationRef = Notification || null;
+		BrowserWindowRef = BrowserWindow || null;
+		nativeImageRef = nativeImage || null;
+		showMainWindowFn = typeof showMainWindow === "function" ? showMainWindow : null;
+		onTrayMenuChangedFn = typeof onTrayMenuChanged === "function" ? onTrayMenuChanged : null;
 		let lastDigestCheckKey = "";
 		let lastMenuSig = "";
 		let trayCheckInFlight = false;
@@ -937,13 +1191,7 @@ function createAttentionController(options = {}) {
 		if (ipcMain && typeof ipcMain.on === "function") {
 			ipcMain.on("uzalo-attention:v1-notify", (event, payload) => {
 				try {
-					const decision = evaluateMessage(payload || {});
-					if (decision.allowSound) playNotifySound();
-					if (decision.allowFlash && typeof global.__uzaloFlashMainWindow === "function") {
-						global.__uzaloFlashMainWindow();
-					}
-					if (typeof onTrayMenuChanged === "function") onTrayMenuChanged();
-					event.returnValue = decision;
+					event.returnValue = handleMessageNotification(payload || {});
 				} catch (_) {
 					event.returnValue = null;
 				}
@@ -967,9 +1215,8 @@ function createAttentionController(options = {}) {
 
 		const timer = setInterval(() => {
 			try {
-				const { mode, isSnoozed } = effectiveMode();
-				const pending = getPendingItems().length;
-				const sig = `${mode}:${isSnoozed}:${pending}`;
+				const { mode, isSnoozed, snoozeUntil } = effectiveMode();
+				const sig = `${mode}:${isSnoozed}:${snoozeUntil}`;
 				if (sig !== lastMenuSig) {
 					lastMenuSig = sig;
 					if (typeof onTrayMenuChanged === "function") onTrayMenuChanged();
@@ -992,7 +1239,14 @@ function createAttentionController(options = {}) {
 							urgency: "normal",
 							silent: true
 						});
-						notif.on("click", () => spawnUzaloUi("--glance"));
+						notif.on("click", () => {
+							const pending = getPendingItems();
+							if (pending.length === 1 && pending[0].tag && !pending[0].tag.startsWith("call:")) {
+								focusAndOpenThread(pending[0].tag);
+							} else {
+								focusAndOpenThread("");
+							}
+						});
 						notif.show();
 					}
 				}
@@ -1009,6 +1263,11 @@ function createAttentionController(options = {}) {
 		evaluateMessage,
 		evaluateIncomingCall,
 		evaluateMissedCall,
+		dismissInboxItem,
+		focusAndOpenThread,
+		handleMessageNotification,
+		handleV2Notification,
+		handleMissedCallNotification,
 		playNotifySound,
 		checkDueDigest,
 		setMode,

@@ -141,6 +141,7 @@ _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t\tBrowserWindow,\n"
         "\t\t\tpowerMonitor,\n"
         '\t\t\tNotification: require("electron").Notification,\n'
+        "\t\t\tnativeImage,\n"
         "\t\t\tonTrayMenuChanged: updateTrayVisibilityMenu,\n"
         "\t\t\trebuildTray: createOrRebuildTray,\n"
         "\t\t\tshowMainWindow\n"
@@ -366,6 +367,23 @@ function showIncomingOsNotification(state, assetsDir, callDecision) {
 \t} catch (_) {}
 }
 function notifyMissed(state, assetsDir) {
+\tif (global.__uzaloAttention && typeof global.__uzaloAttention.handleMissedCallNotification === "function") {
+\t\tconst res = global.__uzaloAttention.handleMissedCallNotification({
+\t\t\tstate,
+\t\t\tlocale,
+\t\t\ticon: resolveBrandIcon(assetsDir)
+\t\t});
+\t\ttry {
+\t\t\tconst { BrowserWindow } = require("electron");
+\t\t\tconst mw = BrowserWindow.getAllWindows().find((w) => {
+\t\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;
+\t\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";
+\t\t\t\treturn title !== "Shared Worker" && title !== "SQLite";
+\t\t\t});
+\t\t\tif (res && res.allowFlash && mw && !mw.isFocused()) mw.flashFrame(true);
+\t\t} catch (_) {}
+\t\treturn;
+\t}
 \tconst decision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateMissedCall === "function"
 \t\t? global.__uzaloAttention.evaluateMissedCall(state)
 \t\t: { allowVisual: true, allowSound: true, allowFlash: true };
@@ -638,24 +656,19 @@ _MAIN_DIST_CREATE_NOTIF_OLD = (
 
 _MAIN_DIST_CREATE_NOTIF_NEW = (
     'const{body:r,icon:i,tag:a,silent:s}=n;'
-    'const _uAtt="linux"===process.platform&&global.__uzaloAttention&&"function"==typeof global.__uzaloAttention.evaluateMessage'
-    '?global.__uzaloAttention.evaluateMessage({title:t,body:r,tag:a,silent:!!s}):null;'
-    'if(_uAtt&&!_uAtt.allowVisual)return Oi.createNotiId();'
+    'const _uAttMod="linux"===process.platform?global.__uzaloAttention:null;'
+    'if(_uAttMod&&"function"==typeof _uAttMod.handleV2Notification){'
+    'const c=Oi.createNotiId(),l=await Oi.resolveIcon(i)||"";'
+    'return _uAttMod.handleV2Notification({id:c,title:t,body:r,icon:l,tag:a,silent:!!s,'
+    'onNativeClick:()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}}),c}'
     'if(a){const e=Ci.get(a);e&&Mi(e)}'
     'const c=Oi.createNotiId(),l=await Oi.resolveIcon(i)||"",'
-    '_uTitle=_uAtt?_uAtt.displayTitle:t,'
-    '_uBody=_uAtt?_uAtt.displayBody:r,'
-    '_uUrgency=_uAtt&&_uAtt.urgent?"critical":"normal",'
-    '_uSound=_uAtt?_uAtt.allowSound:!s,'
-    '_uFlash=_uAtt?_uAtt.allowFlash:!0,'
-    'u=new o.Notification({title:_uTitle,body:_uBody,icon:l,silent:!0,urgency:_uUrgency});'
+    'u=new o.Notification({title:t,body:r,icon:l,silent:s});'
     'return u.on("click",()=>{if("function"==typeof global.__uzaloFocusMainWindow)global.__uzaloFocusMainWindow();Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}),'
     'u.on("show",()=>{Oi.sendIpcToRenderer(wi.ON_SHOW,Pi(c,a))}),'
     'u.on("failed",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a,!0)),Li(Ci,Di,Ni,c))}),'
     'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
-    '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),'
-    '("linux"===process.platform&&(_uSound&&"function"==typeof global.__uzaloPlayNotifySound&&global.__uzaloPlayNotifySound(),'
-    '_uFlash&&"function"==typeof global.__uzaloFlashMainWindow&&global.__uzaloFlashMainWindow()),u.show()),c'
+    '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c'
 )
 
 _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
@@ -751,7 +764,7 @@ def patch_build_main_js(source: str) -> tuple[str, bool]:
 
 
 def patch_tray_menu_js(source: str) -> tuple[str, bool]:
-    """Splice Attention profile/snooze/glance items into Electron tray menu template."""
+    """Splice Attention profile/snooze/settings items into Electron tray menu template."""
     return _apply_exact_replacements(
         source, _TRAY_MENU_PAIRS, "build/plugins/tray-menu/index.js"
     )

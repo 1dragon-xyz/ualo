@@ -60,7 +60,7 @@ fi
 # Extract verified AppImage when stamp changes and apply UZalo brand icons & patches
 APPDIR_PATH="$DESKTOP_DIR/appdir"
 STAMP_FILE="$APPDIR_PATH/.uzalo-source-sha256"
-APPDIR_STAMP="${EXPECTED_SHA256}:patch-v3"
+APPDIR_STAMP="${EXPECTED_SHA256}:patch-v4"
 if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$APPDIR_STAMP" ]]; then
   echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá UZalo..."
   STAGE_DIR="$DESKTOP_DIR/.extract-tmp"
@@ -112,11 +112,7 @@ Keywords=uzalo;zalo;ubuntu;chat;message;call;
 MimeType=x-scheme-handler/zalo;
 StartupNotify=true
 StartupWMClass=zalo
-Actions=QuickGlance;FocusSettings;WebLiteMode;ChromeMode;QuitApp;
-
-[Desktop Action QuickGlance]
-Name=Xem nhanh (Quick Glance)
-Exec=$BIN_DIR/uzalo --glance
+Actions=FocusSettings;WebLiteMode;ChromeMode;QuitApp;
 
 [Desktop Action FocusSettings]
 Name=Cài đặt Tập trung & Thông báo

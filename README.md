@@ -32,10 +32,10 @@
 3. **Chế độ Chrome dự phòng (`uzalo --chrome`):** Mở Google Chrome `--app` với profile riêng biệt.
 
 ## Điều phối Tập trung & Chống làm phiền (Attention Profiles)
-UZalo tôn trọng sự chú ý của bạn trên cả chế độ **Desktop** lẫn **Web** thông qua menu **Khay hệ thống (Tray)**, cửa sổ **Xem nhanh / Cài đặt (`uzalo --glance`, `uzalo --settings`)**, hoặc dòng lệnh:
+UZalo tôn trọng sự chú ý của bạn trên cả chế độ **Desktop** lẫn **Web** thông qua menu **Khay hệ thống (Tray)**, **Ubuntu Notification Center** (thẻ thông báo giữ nguyên theo từng hội thoại — bấm trực tiếp vào thông báo để nhảy thẳng vào đúng thread), cửa sổ **Cài đặt Tập trung (`uzalo --settings`)**, hoặc dòng lệnh:
 * **⚡ Tương tác nhanh (`active`):** Phù hợp người thường xuyên trao đổi (Sales / CS) — gộp nhiều tin liên tiếp theo từng người (mặc định `10s`), giãn âm thanh `8s`, cuộc gọi đến nổi cửa sổ nghe máy ngay.
 * **🌿 Cân bằng (`calm` — mặc định):** Gộp tin theo từng người (`15s`), giãn âm `15s`, chỉ nháy taskbar cho tin VIP/Khẩn; cuộc gọi đến hiện banner & popup **không cướp phím đang gõ** (dễ phớt lờ hoặc bấm nghe ngay).
-* **🔕 Tập trung sâu (`deep_focus`) & Tạm yên lặng (`--snooze`):** Hoàn toàn im lặng để làm việc sâu; mọi tin nhắn/cuộc gọi nhỡ được phân loại sẵn trong **Xem nhanh (Quick Glance)** và gửi **Tóm tắt giờ nghỉ** theo khung giờ bạn chọn (`11:30, 15:00, 17:30`). Vẫn hỗ trợ **Breakthrough** cho:
+* **🔕 Tập trung sâu (`deep_focus`) & Tạm yên lặng (`--snooze`):** Hoàn toàn im lặng không bật pop-up/âm thanh để làm việc sâu; mọi tin nhắn/cuộc gọi nhỡ được gom gọn (1 thẻ / 1 hội thoại) trực tiếp trong **Ubuntu Notification Center** (chế độ im lặng, nhấn vào để mở thẳng đúng hội thoại) và gửi **Tóm tắt giờ nghỉ** theo khung giờ bạn chọn (`11:30, 15:00, 17:30`). Vẫn hỗ trợ **Breakthrough** cho:
   * **Liên hệ / Nhóm VIP** (khớp không phân biệt dấu tiếng Việt)
   * **Từ khóa khẩn** (`gấp, khẩn, urgent, asap, gọi ngay` — tùy chỉnh được)
   * **Cuộc gọi lặp lại** (gọi lại 2 lần trong vòng 3 phút)
@@ -57,7 +57,6 @@ UZalo tôn trọng sự chú ý của bạn trên cả chế độ **Desktop** l
 uzalo                 # Chế độ mặc định (hỗ trợ Gọi Thoại / Video)
 uzalo --web           # Chế độ Web Siêu Nhẹ (Chỉ Chat)
 uzalo --chrome        # Chế độ Google Chrome --app dự phòng
-uzalo --glance        # Mở cửa sổ Xem nhanh (Quick Glance) theo ưu tiên
 uzalo --settings      # Mở Cài đặt Tập trung, VIP, từ khóa & giờ nghỉ
 uzalo --mode calm     # Đổi nhanh chế độ: active | calm | deep_focus
 uzalo --snooze 30     # Tạm yên lặng 30 phút (0 để hủy)
