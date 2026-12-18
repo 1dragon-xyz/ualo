@@ -36,6 +36,58 @@ const SOUND_FILES = [
 	"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
 ];
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const AUXILIARY_WINDOW_TITLES = new Set([
+	"Shared Worker",
+	"SQLite",
+	"Zalo App Usage",
+	"Kiki Assistant - Authorization"
+]);
+const PRIMARY_MAIN_PAGE_RE = /\/pc-dist\/(?:index|login|compact-app)\.html(?:[?#]|$)/;
+const AUXILIARY_PAGE_RE = /\/pc-dist\/(?:znotification|shared-worker|sqlite|popup-viewer|child)\.html(?:[?#]|$)/;
+const ZNOTIFICATION_PAGE_RE = /\/pc-dist\/znotification\.html(?:[?#]|$)/;
+
+function getWindowUrl(w) {
+	try {
+		if (w && w.webContents && typeof w.webContents.getURL === "function") {
+			return String(w.webContents.getURL() || "");
+		}
+	} catch (_) {}
+	return "";
+}
+
+function isAuxiliaryWindow(w) {
+	if (!w) return true;
+	try {
+		if (typeof w.isDestroyed === "function" && w.isDestroyed()) return true;
+	} catch (_) {
+		return true;
+	}
+	if (w.zcallWindow || w.__uzaloSuppressedNotiWin) return true;
+	let title = "";
+	try {
+		if (typeof w.getTitle === "function") title = String(w.getTitle() || "").trim();
+	} catch (_) {}
+	if (AUXILIARY_WINDOW_TITLES.has(title)) return true;
+	const url = getWindowUrl(w);
+	if (url && AUXILIARY_PAGE_RE.test(url)) return true;
+	return false;
+}
+
+function selectMainWindow(windows, preferredWindow = null) {
+	const list = Array.isArray(windows) ? windows : [];
+	if (preferredWindow && !isAuxiliaryWindow(preferredWindow)) {
+		const prefUrl = getWindowUrl(preferredWindow);
+		if (!prefUrl || PRIMARY_MAIN_PAGE_RE.test(prefUrl)) {
+			return preferredWindow;
+		}
+	}
+	const primaryByUrl = list.find((w) => !isAuxiliaryWindow(w) && PRIMARY_MAIN_PAGE_RE.test(getWindowUrl(w)));
+	if (primaryByUrl) return primaryByUrl;
+	if (preferredWindow && !isAuxiliaryWindow(preferredWindow)) {
+		return preferredWindow;
+	}
+	return list.find((w) => !isAuxiliaryWindow(w)) || null;
+}
 
 function normalizeMatchText(text) {
 	if (!text || typeof text !== "string") return "";
@@ -460,6 +512,7 @@ function createAttentionController(options = {}) {
 	let BrowserWindowRef = null;
 	let nativeImageRef = null;
 	let showMainWindowFn = null;
+	let getMainWindowFn = null;
 	let onTrayMenuChangedFn = null;
 	const activeOsNotifs = new Map();
 
@@ -481,16 +534,39 @@ function createAttentionController(options = {}) {
 	}
 
 	function findMainWindow() {
-		if (!BrowserWindowRef || typeof BrowserWindowRef.getAllWindows !== "function") {
-			return null;
+		let preferred = null;
+		if (typeof getMainWindowFn === "function") {
+			try {
+				preferred = getMainWindowFn();
+			} catch (_) {
+				preferred = null;
+			}
 		}
-		return (
-			BrowserWindowRef.getAllWindows().find((w) => {
-				if (!w || w.isDestroyed() || w.zcallWindow) return false;
-				const title = typeof w.getTitle === "function" ? w.getTitle() : "";
-				return title !== "Shared Worker" && title !== "SQLite";
-			}) || null
-		);
+		const all =
+			BrowserWindowRef && typeof BrowserWindowRef.getAllWindows === "function"
+				? BrowserWindowRef.getAllWindows()
+				: [];
+		return selectMainWindow(all, preferred);
+	}
+
+	function neutralizeZNotificationWindow(win) {
+		if (platform !== "linux" || !win) return false;
+		try {
+			if (typeof win.isDestroyed === "function" && win.isDestroyed()) return false;
+		} catch (_) {
+			return false;
+		}
+		if (!ZNOTIFICATION_PAGE_RE.test(getWindowUrl(win))) return false;
+		win.__uzaloSuppressedNotiWin = true;
+		win.show = () => {};
+		win.showInactive = () => {};
+		win.focus = () => {};
+		try {
+			if (typeof win.isVisible === "function" && win.isVisible() && typeof win.hide === "function") {
+				win.hide();
+			}
+		} catch (_) {}
+		return true;
 	}
 
 	function focusAndOpenThread(tag) {
@@ -1107,25 +1183,33 @@ function createAttentionController(options = {}) {
 
 	function attachRendererGuard(win) {
 		if (!win || !win.webContents) return;
+		neutralizeZNotificationWindow(win);
 		const guardCode = buildRendererGuardScript();
 		const MAIN_PAGE_RE = /\/pc-dist\/(?:index|compact-app)\.html(?:[?#]|$)/;
 		const injectIfMain = () => {
 			try {
 				if (win.isDestroyed()) return;
+				if (neutralizeZNotificationWindow(win)) return;
 				const url = win.webContents.getURL();
 				if (!MAIN_PAGE_RE.test(url)) return;
 				win.webContents.executeJavaScript(guardCode, true).catch(() => {});
 			} catch (_) {}
 		};
-		win.webContents.on("dom-ready", injectIfMain);
+		if (typeof win.webContents.on === "function") {
+			win.webContents.on("did-start-navigation", () => {
+				neutralizeZNotificationWindow(win);
+			});
+			win.webContents.on("dom-ready", injectIfMain);
+		}
 	}
 
-	function register({ app, ipcMain, BrowserWindow, powerMonitor, Notification, nativeImage, onTrayMenuChanged, rebuildTray, showMainWindow } = {}) {
+	function register({ app, ipcMain, BrowserWindow, powerMonitor, Notification, nativeImage, onTrayMenuChanged, rebuildTray, showMainWindow, getMainWindow } = {}) {
 		global.__uzaloAttention = api;
 		NotificationRef = Notification || null;
 		BrowserWindowRef = BrowserWindow || null;
 		nativeImageRef = nativeImage || null;
 		showMainWindowFn = typeof showMainWindow === "function" ? showMainWindow : null;
+		getMainWindowFn = typeof getMainWindow === "function" ? getMainWindow : null;
 		onTrayMenuChangedFn = typeof onTrayMenuChanged === "function" ? onTrayMenuChanged : null;
 		let lastDigestCheckKey = "";
 		let lastMenuSig = "";
@@ -1264,6 +1348,7 @@ function createAttentionController(options = {}) {
 		evaluateIncomingCall,
 		evaluateMissedCall,
 		dismissInboxItem,
+		findMainWindow,
 		focusAndOpenThread,
 		handleMessageNotification,
 		handleV2Notification,
@@ -1292,5 +1377,7 @@ module.exports = {
 	nextCheckinEpoch,
 	parseRegisteredStatusNotifierItems,
 	checkProcessTrayRegistered,
+	isAuxiliaryWindow,
+	selectMainWindow,
 	createAttentionController
 };

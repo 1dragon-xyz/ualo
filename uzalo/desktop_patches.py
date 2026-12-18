@@ -144,7 +144,8 @@ _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t\tnativeImage,\n"
         "\t\t\tonTrayMenuChanged: updateTrayVisibilityMenu,\n"
         "\t\t\trebuildTray: createOrRebuildTray,\n"
-        "\t\t\tshowMainWindow\n"
+        "\t\t\tshowMainWindow,\n"
+        "\t\t\tgetMainWindow: () => mainWindow\n"
         "\t\t});\n"
         "\t}\n"
         "\tupdateTrayVisibilityMenu();\n"
@@ -241,13 +242,63 @@ _TRAY_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
     ),
 )
 
-_INCOMING_HELPERS = """const fs = require("fs");
+_INCOMING_AUX_CONSTS = """const _AUX_TITLES = new Set([
+\t"Shared Worker",
+\t"SQLite",
+\t"Zalo App Usage",
+\t"Kiki Assistant - Authorization"
+]);
+const _PRIMARY_PAGE_RE = /\\/pc-dist\\/(?:index|login|compact-app)\\.html(?:[?#]|$)/;
+const _AUX_PAGE_RE = /\\/pc-dist\\/(?:znotification|shared-worker|sqlite|popup-viewer|child)\\.html(?:[?#]|$)/;"""
+
+_INCOMING_RESOLVE_FN = """function resolveMainWindow() {
+\ttry {
+\t\tif (global.__uzaloAttention && typeof global.__uzaloAttention.findMainWindow === "function") {
+\t\t\tconst found = global.__uzaloAttention.findMainWindow();
+\t\t\tif (found) return found;
+\t\t}
+\t\tconst { BrowserWindow } = require("electron");
+\t\tif (!BrowserWindow || typeof BrowserWindow.getAllWindows !== "function") return null;
+\t\tconst isValid = (w) => {
+\t\t\tif (!w || (typeof w.isDestroyed === "function" && w.isDestroyed()) || w.zcallWindow || w.__uzaloSuppressedNotiWin) {
+\t\t\t\treturn false;
+\t\t\t}
+\t\t\tconst title = typeof w.getTitle === "function" ? String(w.getTitle() || "").trim() : "";
+\t\t\tif (_AUX_TITLES.has(title)) return false;
+\t\t\tlet url = "";
+\t\t\ttry {
+\t\t\t\tif (w.webContents && typeof w.webContents.getURL === "function") {
+\t\t\t\t\turl = String(w.webContents.getURL() || "");
+\t\t\t\t}
+\t\t\t} catch (_) {}
+\t\t\treturn !(url && _AUX_PAGE_RE.test(url));
+\t\t};
+\t\tconst wins = BrowserWindow.getAllWindows();
+\t\treturn wins.find((w) => {
+\t\t\tif (!isValid(w)) return false;
+\t\t\ttry {
+\t\t\t\tconst u = w.webContents && typeof w.webContents.getURL === "function" ? String(w.webContents.getURL() || "") : "";
+\t\t\t\treturn Boolean(u && _PRIMARY_PAGE_RE.test(u));
+\t\t\t} catch (_) {
+\t\t\t\treturn false;
+\t\t\t}
+\t\t}) || wins.find(isValid) || null;
+\t} catch (_) {
+\t\treturn null;
+\t}
+}"""
+
+_INCOMING_HELPERS = (
+    """const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 const _NOTIFY_SOUND_FILES = [
 \t"/usr/share/sounds/Yaru/stereo/message-new-instant.oga",
 \t"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
 ];
+"""
+    + _INCOMING_AUX_CONSTS
+    + """
 let incomingNotif = null;
 let silentIncoming = null;
 let currentCallDecision = null;
@@ -288,14 +339,12 @@ function setLauncherUrgent(urgent) {
 \t\tpayload
 \t], { timeout: 1e3 }, () => {});
 }
+"""
+    + _INCOMING_RESOLVE_FN
+    + """
 function focusMainWindow() {
 \ttry {
-\t\tconst { BrowserWindow } = require("electron");
-\t\tconst target = BrowserWindow.getAllWindows().find((w) => {
-\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;
-\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";
-\t\t\treturn title !== "Shared Worker" && title !== "SQLite";
-\t\t});
+\t\tconst target = resolveMainWindow();
 \t\tif (!target) return;
 \t\tif (target.isMinimized()) target.restore();
 \t\tif (!target.isVisible()) target.show();
@@ -374,12 +423,7 @@ function notifyMissed(state, assetsDir) {
 \t\t\ticon: resolveBrandIcon(assetsDir)
 \t\t});
 \t\ttry {
-\t\t\tconst { BrowserWindow } = require("electron");
-\t\t\tconst mw = BrowserWindow.getAllWindows().find((w) => {
-\t\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;
-\t\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";
-\t\t\t\treturn title !== "Shared Worker" && title !== "SQLite";
-\t\t\t});
+\t\t\tconst mw = resolveMainWindow();
 \t\t\tif (res && res.allowFlash && mw && !mw.isFocused()) mw.flashFrame(true);
 \t\t} catch (_) {}
 \t\treturn;
@@ -389,12 +433,8 @@ function notifyMissed(state, assetsDir) {
 \t\t: { allowVisual: true, allowSound: true, allowFlash: true };
 \tif (decision.allowSound) playNotifySound();
 \ttry {
-\t\tconst { BrowserWindow, Notification } = require("electron");
-\t\tconst mw = BrowserWindow.getAllWindows().find((w) => {
-\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;
-\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";
-\t\t\treturn title !== "Shared Worker" && title !== "SQLite";
-\t\t});
+\t\tconst { Notification } = require("electron");
+\t\tconst mw = resolveMainWindow();
 \t\tif (decision.allowFlash && mw && !mw.isFocused()) mw.flashFrame(true);
 \t\tif (!decision.allowVisual || !Notification || !Notification.isSupported()) return;
 \t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");
@@ -420,6 +460,7 @@ function notifyMissed(state, assetsDir) {
 \t\tnotif.show();
 \t} catch (_) {}
 }"""
+)
 
 _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
     (
@@ -593,7 +634,47 @@ _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
     ),
 )
 
-_MAIN_DIST_HELPERS = """  let _desktopFiles = null;
+_MAIN_DIST_GET_MW_BLOCK = """  const _UZALO_AUX_TITLES = new Set([
+    'Shared Worker',
+    'SQLite',
+    'Zalo App Usage',
+    'Kiki Assistant - Authorization'
+  ]);
+  const _UZALO_PRIMARY_PAGE_RE = /\\/pc-dist\\/(?:index|login|compact-app)\\.html(?:[?#]|$)/;
+  const _UZALO_AUX_PAGE_RE = /\\/pc-dist\\/(?:znotification|shared-worker|sqlite|popup-viewer|child)\\.html(?:[?#]|$)/;
+  function _isUzaloCandidateWindow(w) {
+    if (!w || (typeof w.isDestroyed === 'function' && w.isDestroyed()) || w.zcallWindow || w.__uzaloSuppressedNotiWin) {
+      return false;
+    }
+    const title = typeof w.getTitle === 'function' ? String(w.getTitle() || '').trim() : '';
+    if (_UZALO_AUX_TITLES.has(title)) return false;
+    let url = '';
+    try {
+      if (w.webContents && typeof w.webContents.getURL === 'function') {
+        url = String(w.webContents.getURL() || '');
+      }
+    } catch (_) {}
+    return !(url && _UZALO_AUX_PAGE_RE.test(url));
+  }
+  function _getUzaloMainWindow() {
+    if (global.__uzaloAttention && typeof global.__uzaloAttention.findMainWindow === 'function') {
+      const found = global.__uzaloAttention.findMainWindow();
+      if (found) return found;
+    }
+    const wins = _UzaloBrowserWindow.getAllWindows();
+    return wins.find((w) => {
+      if (!_isUzaloCandidateWindow(w)) return false;
+      try {
+        const u = w.webContents && typeof w.webContents.getURL === 'function' ? String(w.webContents.getURL() || '') : '';
+        return Boolean(u && _UZALO_PRIMARY_PAGE_RE.test(u));
+      } catch (_) {
+        return false;
+      }
+    }) || wins.find(_isUzaloCandidateWindow) || null;
+  }"""
+
+_MAIN_DIST_HELPERS = (
+    """  let _desktopFiles = null;
   const _uzaloFs = require('fs');
   const { BrowserWindow: _UzaloBrowserWindow } = require('electron');
   const _UZALO_SOUND_FILES = [
@@ -601,13 +682,9 @@ _MAIN_DIST_HELPERS = """  let _desktopFiles = null;
     '/usr/share/sounds/freedesktop/stereo/message-new-instant.oga'
   ];
   let _uzaloLastSoundAt = 0;
-  function _getUzaloMainWindow() {
-    return _UzaloBrowserWindow.getAllWindows().find((w) => {
-      if (!w || w.isDestroyed() || w.zcallWindow) return false;
-      const title = typeof w.getTitle === 'function' ? w.getTitle() : '';
-      return title !== 'Shared Worker' && title !== 'SQLite';
-    }) || null;
-  }
+"""
+    + _MAIN_DIST_GET_MW_BLOCK
+    + """
   global.__uzaloPlayNotifySound = () => {
     if (process.platform !== 'linux') return;
     if (global.__uzaloAttention && typeof global.__uzaloAttention.playNotifySound === 'function') {
@@ -642,6 +719,7 @@ _MAIN_DIST_HELPERS = """  let _desktopFiles = null;
       if (mw && !mw.isFocused()) mw.flashFrame(true);
     } catch (_) {}
   };"""
+)
 
 _MAIN_DIST_CREATE_NOTIF_OLD = (
     'const{body:r,icon:i,tag:a,silent:s}=n;if(a){const e=Ci.get(a);e&&Mi(e)}'
@@ -671,6 +749,17 @@ _MAIN_DIST_CREATE_NOTIF_NEW = (
     '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c'
 )
 
+_NOTI_WIN_DISABLE_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        'return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),',
+        'if("linux"===process.platform)return null;return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),',
+    ),
+    (
+        "onSuccessUpdate:function(){_.isVisible()||_.showInactive()}",
+        "onSuccessUpdate:function(){_&&!_.isDestroyed()&&(_.isVisible()||_.showInactive())}",
+    ),
+)
+
 _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "  let _desktopFiles = null;",
@@ -688,6 +777,7 @@ _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
         "function en(e,t=!1){if(e){",
         'function en(e,t=!1){if(e){if("linux"===process.platform){if(!e.isDestroyed()){if(e.isMinimized())e.restore();if(!e.isVisible())e.show();e.focus();if("function"==typeof e.moveTop)e.moveTop();}return;}',
     ),
+    *_NOTI_WIN_DISABLE_PAIRS,
 )
 
 _PRELOAD_ATTENTION_BRIDGE = """
@@ -760,7 +850,13 @@ def patch_zcall_call_js(source: str) -> tuple[str, bool]:
 
 def patch_build_main_js(source: str) -> tuple[str, bool]:
     """Load uzalo-attention, set UZalo CHROME_DESKTOP fallback/tooltip, and keep Zalo appName."""
-    return _apply_exact_replacements(source, _BUILD_MAIN_PAIRS, "build/main.js")
+    updated = source
+    legacy_reg = "\t\t\tshowMainWindow\n\t\t});"
+    upgraded_reg = "\t\t\tshowMainWindow,\n\t\t\tgetMainWindow: () => mainWindow\n\t\t});"
+    if legacy_reg in updated and "getMainWindow:" not in updated:
+        updated = updated.replace(legacy_reg, upgraded_reg, 1)
+    updated, _ = _apply_exact_replacements(updated, _BUILD_MAIN_PAIRS, "build/main.js")
+    return updated, updated != source
 
 
 def patch_tray_menu_js(source: str) -> tuple[str, bool]:
@@ -793,9 +889,67 @@ def patch_tray_badge_js(source: str) -> tuple[str, bool]:
 
 def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
     """Apply Attention policy to incoming/missed calls, calm popup focus, and OS notifications."""
-    return _apply_exact_replacements(
-        source, _ZCALL_INCOMING_PAIRS, "build/plugins/zcall/incoming.js"
+    updated = source
+    if "const _NOTIFY_SOUND_FILES =" in updated and "function resolveMainWindow()" not in updated:
+        legacy_focus = (
+            'const _NOTIFY_SOUND_FILES = [\n'
+            '\t"/usr/share/sounds/Yaru/stereo/message-new-instant.oga",\n'
+            '\t"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"\n'
+            '];'
+        )
+        new_aux_header = f"{legacy_focus}\n{_INCOMING_AUX_CONSTS}"
+        legacy_focus_fn = (
+            'function focusMainWindow() {\n'
+            '\ttry {\n'
+            '\t\tconst { BrowserWindow } = require("electron");\n'
+            '\t\tconst target = BrowserWindow.getAllWindows().find((w) => {\n'
+            '\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;\n'
+            '\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";\n'
+            '\t\t\treturn title !== "Shared Worker" && title !== "SQLite";\n'
+            '\t\t});'
+        )
+        new_resolve_and_focus = (
+            f"{_INCOMING_RESOLVE_FN}\n"
+            "function focusMainWindow() {\n"
+            "\ttry {\n"
+            "\t\tconst target = resolveMainWindow();"
+        )
+        legacy_missed_1 = (
+            '\t\ttry {\n'
+            '\t\t\tconst { BrowserWindow } = require("electron");\n'
+            '\t\t\tconst mw = BrowserWindow.getAllWindows().find((w) => {\n'
+            '\t\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;\n'
+            '\t\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";\n'
+            '\t\t\t\treturn title !== "Shared Worker" && title !== "SQLite";\n'
+            '\t\t\t});'
+        )
+        legacy_missed_2 = (
+            '\ttry {\n'
+            '\t\tconst { BrowserWindow, Notification } = require("electron");\n'
+            '\t\tconst mw = BrowserWindow.getAllWindows().find((w) => {\n'
+            '\t\t\tif (!w || w.isDestroyed() || w.zcallWindow) return false;\n'
+            '\t\t\tconst title = typeof w.getTitle === "function" ? w.getTitle() : "";\n'
+            '\t\t\treturn title !== "Shared Worker" && title !== "SQLite";\n'
+            '\t\t});'
+        )
+        if all(
+            s in updated
+            for s in (legacy_focus, legacy_focus_fn, legacy_missed_1, legacy_missed_2)
+        ):
+            updated = (
+                updated.replace(legacy_focus, new_aux_header, 1)
+                .replace(legacy_focus_fn, new_resolve_and_focus, 1)
+                .replace(legacy_missed_1, "\t\ttry {\n\t\t\tconst mw = resolveMainWindow();", 1)
+                .replace(
+                    legacy_missed_2,
+                    '\ttry {\n\t\tconst { Notification } = require("electron");\n\t\tconst mw = resolveMainWindow();',
+                    1,
+                )
+            )
+    updated, _ = _apply_exact_replacements(
+        updated, _ZCALL_INCOMING_PAIRS, "build/plugins/zcall/incoming.js"
     )
+    return updated, updated != source
 
 
 def patch_zcall_window_js(source: str) -> tuple[str, bool]:
@@ -806,9 +960,29 @@ def patch_zcall_window_js(source: str) -> tuple[str, bool]:
 
 
 def patch_main_dist_js(source: str) -> tuple[str, bool]:
-    """Bind uzalo.desktop, filter V2 notifications via Attention, and restore window on click."""
+    """Bind uzalo.desktop, disable Linux znotification window, filter V2 notifications, and restore main window."""
+    updated = source
+    legacy_get_mw = (
+        "  function _getUzaloMainWindow() {\n"
+        "    return _UzaloBrowserWindow.getAllWindows().find((w) => {\n"
+        "      if (!w || w.isDestroyed() || w.zcallWindow) return false;\n"
+        "      const title = typeof w.getTitle === 'function' ? w.getTitle() : '';\n"
+        "      return title !== 'Shared Worker' && title !== 'SQLite';\n"
+        "    }) || null;\n"
+        "  }"
+    )
+    if legacy_get_mw in updated and "_isUzaloCandidateWindow" not in updated:
+        updated = updated.replace(legacy_get_mw, _MAIN_DIST_GET_MW_BLOCK, 1)
+    updated, _ = _apply_exact_replacements(
+        updated, _MAIN_DIST_PAIRS, "app/main-dist/main.js"
+    )
+    return updated, updated != source
+
+
+def patch_compact_app_js(source: str) -> tuple[str, bool]:
+    """Disable unused Linux znotification phantom window in compact-app bundle."""
     return _apply_exact_replacements(
-        source, _MAIN_DIST_PAIRS, "app/main-dist/main.js"
+        source, _NOTI_WIN_DISABLE_PAIRS, "app/main-dist/compact-app.js"
     )
 
 
@@ -1015,6 +1189,15 @@ def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[st
         if main_changed:
             _atomic_write_bytes(main_dist_path, updated_main.encode("utf-8"))
             patched.append("app/main-dist/main.js")
+
+    compact_app_path = appdir / "app" / "main-dist" / "compact-app.js"
+    if compact_app_path.is_file():
+        updated_compact, compact_changed = patch_compact_app_js(
+            compact_app_path.read_text(encoding="utf-8")
+        )
+        if compact_changed:
+            _atomic_write_bytes(compact_app_path, updated_compact.encode("utf-8"))
+            patched.append("app/main-dist/compact-app.js")
 
     preload_path = appdir / "app" / "main-dist" / "preload-render.js"
     if preload_path.is_file():

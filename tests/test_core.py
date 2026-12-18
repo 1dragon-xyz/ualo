@@ -49,6 +49,7 @@ from uzalo.config import (
 from uzalo.desktop_patches import (
     patch_asar_files,
     patch_build_main_js,
+    patch_compact_app_js,
     patch_launcher_badge_js,
     patch_main_dist_js,
     patch_preload_render_js,
@@ -422,6 +423,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn('powerMonitor,', patched)
         self.assertIn('uzalo-attention.js', patched)
         self.assertIn('uzaloAttention.getTrayMenuItems', patched)
+        self.assertIn('getMainWindow: () => mainWindow', patched)
         self.assertIn('showMainWindow();', patched)
 
         patched_again, changed_again = patch_build_main_js(patched)
@@ -767,6 +769,8 @@ class CoreHelpersTest(unittest.TestCase):
             'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
             '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c}};\n'
             "function en(e,t=!1){if(e){e.show();}}\n"
+            'function w(){return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),_}\n'
+            "const exp={onSuccessUpdate:function(){_.isVisible()||_.showInactive()}};\n"
         )
         patched, changed = patch_main_dist_js(sample)
         self.assertTrue(changed)
@@ -778,10 +782,22 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn("global.__uzaloAttention", patched)
         self.assertIn("handleV2Notification", patched)
         self.assertIn('"linux"===process.platform', patched)
+        self.assertIn('if("linux"===process.platform)return null;', patched)
+        self.assertIn("_&&!_.isDestroyed()&&(_.isVisible()||_.showInactive())", patched)
 
         patched_again, changed_again = patch_main_dist_js(patched)
         self.assertFalse(changed_again)
         self.assertEqual(patched_again, patched)
+
+        compact_sample = (
+            'function A(){return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),_}\n'
+            "const exp={onSuccessUpdate:function(){_.isVisible()||_.showInactive()}};\n"
+        )
+        compact_patched, compact_changed = patch_compact_app_js(compact_sample)
+        self.assertTrue(compact_changed)
+        self.assertIn('if("linux"===process.platform)return null;', compact_patched)
+        self.assertIn("_&&!_.isDestroyed()&&(_.isVisible()||_.showInactive())", compact_patched)
+        self.assertFalse(patch_compact_app_js(compact_patched)[1])
 
         with self.assertRaises(ValueError):
             patch_main_dist_js("function broken() {}")
@@ -1297,6 +1313,212 @@ class CoreHelpersTest(unittest.TestCase):
             [node_bin, "-e", driver], capture_output=True, text=True, check=False
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_phantom_znotification_and_auxiliary_windows_ignored_and_suppressed_node(
+        self,
+    ) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+        js_path = (
+            Path(__file__).resolve().parent.parent
+            / "uzalo"
+            / "runtime"
+            / "uzalo_attention.js"
+        )
+        incoming_sample = (
+            '"use strict";\n'
+            'const path = require("path");\n'
+            'const translate = (k) => k;\n'
+            "let win = null;\n"
+            'let ready = false, pending = null, onUserClose = null, locale = "vi";\n'
+            "function show(state, assetsDir) {\n"
+            '\tconst { BrowserWindow } = require("electron");\n'
+            "\tif (win && !win.isDestroyed()) {\n"
+            "\t\twin.setBounds(place(state));\n"
+            '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+            "\t\treturn;\n"
+            "\t}\n"
+            "\tready = false;\n"
+            "\tconst notice = win = new BrowserWindow({\n"
+            "\t\tshow: false,\n"
+            '\t\ttitle: "Zalo: " + translate("incoming"),\n'
+            "\t});\n"
+            '\tnotice.webContents.on("did-finish-load", () => {\n'
+            "\t\tnotice.showInactive();\n"
+            "\t\t// alwaysOnTop of the constructor does not reach a window shown later (X11:\n"
+            "\t\t// no _NET_WM_STATE_ABOVE, the notice stayed under Zalo's main window).\n"
+            "\t\tnotice.setAlwaysOnTop(true);\n"
+            "\t\tnotice.moveTop();\n"
+            "\t\tnotice.flashFrame(true);\n"
+            "\t});\n"
+            '\tnotice.on("close", () => {\n'
+            "\t\t// The engine-driven close() clears `win` first; reaching here with the\n"
+            "\t\t// notice still current means the user closed it, which declines the call.\n"
+            "\t\tif (win !== notice) return;\n"
+            "\t});\n"
+            '\tnotice.on("closed", () => {\n'
+            "\t\tif (win !== notice) return;\n"
+            "\t});\n"
+            "}\n"
+            "function close() {\n"
+            "}\n"
+            "function setLocale(nextLocale) {\n"
+            "\tif (win && !win.isDestroyed()) {\n"
+            '\t\twin.setTitle("Zalo: " + translate("incoming"));\n'
+            "\t}\n"
+            "}\n"
+            "function isOpen() {\n"
+            "\treturn !!(win && !win.isDestroyed());\n"
+            "}\n"
+            "module.exports = {\n"
+            "\tshow,\n"
+            "\tclose,\n"
+            "\tisOpen,\n"
+            "\tsetLocale,\n"
+            "\tsetOnUserClose\n"
+            "};\n"
+        )
+        patched_inc, _ = patch_zcall_incoming_js(incoming_sample)
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = f"""
+            const assert = require('assert');
+            const vm = require('vm');
+            const {{ EventEmitter }} = require('events');
+            const {{ createAttentionController }} = require({json.dumps(str(js_path))});
+
+            function makeMockWin(title, url, {{ visible = false }} = {{}}) {{
+              const wc = new EventEmitter();
+              wc.getURL = () => url;
+              const sent = [];
+              wc.send = (ch, payload) => sent.push([ch, payload]);
+              wc.executeJavaScript = () => Promise.resolve();
+              return {{
+                zcallWindow: false,
+                title,
+                url,
+                visible,
+                shown: 0,
+                shownInactive: 0,
+                focused: 0,
+                hidden: 0,
+                flashed: 0,
+                sent,
+                wc,
+                isDestroyed: () => false,
+                getTitle: () => title,
+                isMinimized: () => false,
+                restore: () => {{}},
+                isVisible() {{ return this.visible; }},
+                isFocused: () => false,
+                show() {{ this.shown += 1; this.visible = true; }},
+                showInactive() {{ this.shownInactive += 1; this.visible = true; }},
+                focus() {{ this.focused += 1; }},
+                hide() {{ this.hidden += 1; this.visible = false; }},
+                moveTop: () => {{}},
+                flashFrame() {{ this.flashed += 1; }},
+                webContents: wc
+              }};
+            }}
+
+            const mockZNoti = makeMockWin('', 'file:///app/pc-dist/znotification.html', {{ visible: true }});
+            const mockPopup = makeMockWin('', 'file:///app/pc-dist/popup-viewer.html');
+            const mockChild = makeMockWin('', 'file:///app/pc-dist/child.html');
+            const mockWorker = makeMockWin('Shared Worker', 'file:///app/pc-dist/shared-worker.html');
+            const mockAppUsage = makeMockWin('Zalo App Usage', 'data:text/html,ok');
+            const mockMain = makeMockWin('Zalo', 'file:///app/pc-dist/index.html');
+            const allWins = [mockZNoti, mockPopup, mockChild, mockWorker, mockAppUsage, mockMain];
+
+            const spawnedNotifs = [];
+            class MockNotification extends EventEmitter {{
+              constructor(opts) {{ super(); this.opts = opts; spawnedNotifs.push(this); }}
+              show() {{}}
+              close() {{ this.emit('close'); }}
+              static isSupported() {{ return true; }}
+            }}
+
+            const appEmitter = new EventEmitter();
+            const ctrl = createAttentionController({{
+              settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
+              inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
+              platform: 'linux',
+              allowSoundOnNonLinux: true,
+              execFileFn: (_f, _a, _o, cb) => cb && cb(null)
+            }});
+            ctrl.register({{
+              app: appEmitter,
+              BrowserWindow: {{ getAllWindows: () => allWins }},
+              Notification: MockNotification,
+              showMainWindow: () => mockMain.show()
+            }});
+
+            // 1. Suppress znotification.html on creation + dom-ready and hide if visible
+            appEmitter.emit('browser-window-created', null, mockZNoti);
+            assert.strictEqual(mockZNoti.__uzaloSuppressedNotiWin, true);
+            assert.strictEqual(mockZNoti.hidden, 1);
+            assert.strictEqual(mockZNoti.visible, false);
+            mockZNoti.show();
+            mockZNoti.showInactive();
+            mockZNoti.focus();
+            assert.strictEqual(mockZNoti.shown, 0);
+            assert.strictEqual(mockZNoti.shownInactive, 0);
+            assert.strictEqual(mockZNoti.focused, 0);
+            mockZNoti.wc.emit('dom-ready');
+
+            // 2. Notification click & focusAndOpenThread skip all auxiliary windows and target mockMain
+            ctrl.handleV2Notification({{ title: 'Tuan Tony Abaki', body: 'Ping', tag: '7705878483674599901' }});
+            assert.strictEqual(spawnedNotifs.length, 1);
+            spawnedNotifs[0].emit('click');
+            assert.strictEqual(mockMain.shown, 1);
+            assert.strictEqual(mockMain.visible, true);
+            assert.strictEqual(mockMain.focused, 1);
+            assert.deepStrictEqual(mockMain.sent, [['noti-click', {{ tag: '7705878483674599901', isGroup: false }}]]);
+            for (const aux of [mockZNoti, mockPopup, mockChild, mockWorker, mockAppUsage]) {{
+              assert.strictEqual(aux.shown, 0);
+              assert.strictEqual(aux.focused, 0);
+              assert.deepStrictEqual(aux.sent, []);
+            }}
+
+            // 3. patch_zcall_incoming_js fallback resolveMainWindow() also skips auxiliary windows
+            const mockZNoti2 = makeMockWin('', 'file:///app/pc-dist/znotification.html');
+            const mockMain2 = makeMockWin('Zalo', 'file:///app/pc-dist/index.html');
+            const incNotifs = [];
+            class IncNotif extends EventEmitter {{
+              constructor(opts) {{ super(); this.opts = opts; incNotifs.push(this); }}
+              show() {{}}
+              close() {{ this.emit('close'); }}
+              static isSupported() {{ return true; }}
+            }}
+            const incMod = {{ exports: {{}} }};
+            const incCtx = {{
+              module: incMod,
+              exports: incMod.exports,
+              global: {{}},
+              process: {{ ...process, platform: 'linux', env: {{ ...process.env }} }},
+              setOnUserClose: () => {{}},
+              require: (id) => {{
+                if (id === 'electron') return {{ BrowserWindow: {{ getAllWindows: () => [mockZNoti2, mockPopup, mockWorker, mockMain2] }}, Notification: IncNotif }};
+                if (id === 'fs') return {{ existsSync: () => false }};
+                if (id === 'child_process') return {{ execFile: () => {{}} }};
+                return require(id);
+              }}
+            }};
+            vm.runInNewContext({json.dumps(patched_inc)}, incCtx);
+            incMod.exports.notifyMissed({{ name: 'Khách', video: false }}, '/tmp/assets');
+            assert.strictEqual(mockZNoti2.flashed, 0);
+            assert.strictEqual(mockMain2.flashed, 1);
+            assert.strictEqual(incNotifs.length, 1);
+            incNotifs[0].emit('click');
+            assert.strictEqual(mockZNoti2.shown, 0);
+            assert.strictEqual(mockZNoti2.focused, 0);
+            assert.strictEqual(mockMain2.shown, 1);
+            assert.strictEqual(mockMain2.focused, 1);
+            assert.deepStrictEqual(mockMain2.sent, [['show-from-tray', undefined]]);
+            """
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
 
 if __name__ == "__main__":
