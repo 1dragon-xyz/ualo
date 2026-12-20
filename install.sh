@@ -60,7 +60,7 @@ fi
 # Extract verified AppImage when stamp changes and apply UZalo brand icons & patches
 APPDIR_PATH="$DESKTOP_DIR/appdir"
 STAMP_FILE="$APPDIR_PATH/.uzalo-source-sha256"
-APPDIR_STAMP="${EXPECTED_SHA256}:patch-v5"
+APPDIR_STAMP="${EXPECTED_SHA256}:patch-v6"
 if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$APPDIR_STAMP" ]]; then
   echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá UZalo..."
   STAGE_DIR="$DESKTOP_DIR/.extract-tmp"
@@ -82,7 +82,7 @@ if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] 
   mv "$EXTRACTED_DIR" "$APPDIR_PATH"
   rm -rf "$STAGE_DIR"
   chmod u+w "$APPDIR_PATH" 2>/dev/null || true
-  chmod -R u+w "$APPDIR_PATH/app/pc-dist" "$APPDIR_PATH/app/main-dist" "$APPDIR_PATH/resources" "$APPDIR_PATH/usr/share/icons" 2>/dev/null || true
+  chmod -R u+w "$APPDIR_PATH/app/pc-dist" "$APPDIR_PATH/app/main-dist" "$APPDIR_PATH/app/native/zcall" "$APPDIR_PATH/resources" "$APPDIR_PATH/usr/share/icons" 2>/dev/null || true
   printf '%s\n' "$APPDIR_STAMP" > "$STAMP_FILE"
 fi
 

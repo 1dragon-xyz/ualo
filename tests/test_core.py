@@ -47,6 +47,8 @@ from uzalo.config import (
     resolve_unique_download_path,
 )
 from uzalo.desktop_patches import (
+    _ZCALL_SETUP_TIMEOUT_NEW,
+    _ZCALL_SETUP_TIMEOUT_OLD,
     patch_asar_files,
     patch_build_main_js,
     patch_compact_app_js,
@@ -56,6 +58,7 @@ from uzalo.desktop_patches import (
     patch_tray_badge_js,
     patch_tray_menu_js,
     patch_tray_menu_locale_json,
+    patch_zcall_binary_setup_timeout,
     patch_zcall_call_js,
     patch_zcall_incoming_js,
     patch_zcall_window_js,
@@ -657,10 +660,12 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn("notice.focus();", patched_inc)
         self.assertIn('urgency: "critical"', patched_inc)
         self.assertIn("function notifyMissed(state, assetsDir)", patched_inc)
+        self.assertIn("function notifyOutgoingFailure(state, statusCode, assetsDir)", patched_inc)
         self.assertIn('"UZalo: " + translate("incoming")', patched_inc)
         self.assertFalse(patch_zcall_incoming_js(patched_inc)[1])
 
         window_sample = (
+            'const CLOSE_DELAY_MS = 1500;\n'
             'const incoming = require("./incoming");\n'
             '// Closing the incoming notice without answering declines the call.\n'
             'incoming.setOnUserClose(() => send({ action: "reject" }));\n'
@@ -687,6 +692,16 @@ class CoreHelpersTest(unittest.TestCase):
             '\t} else if (m.type === "close") {\n'
             '\t\tcamStartOff = false;\n'
             '\t\tif (incoming.isOpen()) incoming.close();\n'
+            '\t\tpushState({\n'
+            '\t\t\t...lastState,\n'
+            '\t\t\tphase: "ended",\n'
+            '\t\t\tstatusCode: m.statusCode || "ended",\n'
+            '\t\t\tstatusParams: m.statusParams || {}\n'
+            '\t\t});\n'
+            '\t\tcloseTimer = setTimeout(() => {\n'
+            '\t\t\tlastState = null;\n'
+            '\t\t\tif (win && !win.isDestroyed()) win.destroy();\n'
+            '\t\t}, CLOSE_DELAY_MS);\n'
             '\t}\n'
             '}\n'
             'function registerHandlers() {\n'
@@ -701,6 +716,8 @@ class CoreHelpersTest(unittest.TestCase):
         patched_win, ch_win = patch_zcall_window_js(window_sample)
         self.assertTrue(ch_win)
         self.assertIn("incoming.notifyMissed(missed, ASSETS_DIR)", patched_win)
+        self.assertIn("incoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR)", patched_win)
+        self.assertIn("FAILURE_CLOSE_DELAY_MS = 4500", patched_win)
         self.assertIn("incomingDismissedByUser = true;", patched_win)
         self.assertIn('w.setTitle("UZalo Call - " + (m.name || "UZalo"));', patched_win)
         self.assertFalse(patch_zcall_window_js(patched_win)[1])
@@ -714,7 +731,8 @@ class CoreHelpersTest(unittest.TestCase):
                 "const ipcListeners = {};\n"
                 "const ctx = {\n"
                 "  ASSETS_DIR: '/tmp/assets', lastState: null, camStartOff: false,\n"
-                "  win: { isDestroyed: () => false, setTitle: () => {} },\n"
+                "  win: { isDestroyed: () => false, setTitle: () => {}, destroy: () => {} },\n"
+                "  setTimeout: () => 1, clearTimeout: () => {},\n"
                 "  ensureWindow: () => ctx.win, pushState: () => {}, enterVideoMode: () => {}, send: () => {},\n"
                 "  isIncomingPage: () => true,\n"
                 "  ipcMain: { on: (c, fn) => { ipcListeners[c] = fn; } },\n"
@@ -724,6 +742,7 @@ class CoreHelpersTest(unittest.TestCase):
                 "    show: () => { isOpen = true; },\n"
                 "    close: () => { isOpen = false; },\n"
                 "    notifyMissed: (st) => { missed.push(st); },\n"
+                "    notifyOutgoingFailure: () => {},\n"
                 "  } : { createStore: () => ({}) }\n"
                 "};\n"
                 "vm.runInNewContext("
@@ -771,6 +790,8 @@ class CoreHelpersTest(unittest.TestCase):
             "function en(e,t=!1){if(e){e.show();}}\n"
             'function w(){return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),_}\n'
             "const exp={onSuccessUpdate:function(){_.isVisible()||_.showInactive()}};\n"
+            'switch(e.type){case"sendSignal":N.webContents.send("call-send-signal",e.command,e.data);break;}\n'
+            'e.on("call-send-to-native",(e,t)=>{t._optional?delete t._optional:Z(),C(t)})\n'
         )
         patched, changed = patch_main_dist_js(sample)
         self.assertTrue(changed)
@@ -784,6 +805,8 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn('"linux"===process.platform', patched)
         self.assertIn('if("linux"===process.platform)return null;', patched)
         self.assertIn("_&&!_.isDestroyed()&&(_.isVisible()||_.showInactive())", patched)
+        self.assertIn("[uzalo-call] recvSignal", patched)
+        self.assertIn("r.port=Number(r.port)", patched)
 
         patched_again, changed_again = patch_main_dist_js(patched)
         self.assertFalse(changed_again)
@@ -792,11 +815,15 @@ class CoreHelpersTest(unittest.TestCase):
         compact_sample = (
             'function A(){return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),_}\n'
             "const exp={onSuccessUpdate:function(){_.isVisible()||_.showInactive()}};\n"
+            'switch(e.type){case"sendSignal":C.webContents.send("call-send-signal",e.command,e.data);break;}\n'
+            'e.on("call-send-to-native",(e,t)=>{t._optional?delete t._optional:Q(),w(t)})\n'
         )
         compact_patched, compact_changed = patch_compact_app_js(compact_sample)
         self.assertTrue(compact_changed)
         self.assertIn('if("linux"===process.platform)return null;', compact_patched)
         self.assertIn("_&&!_.isDestroyed()&&(_.isVisible()||_.showInactive())", compact_patched)
+        self.assertIn("[uzalo-call] recvSignal", compact_patched)
+        self.assertIn("r.port=Number(r.port)", compact_patched)
         self.assertFalse(patch_compact_app_js(compact_patched)[1])
 
         with self.assertRaises(ValueError):
@@ -1519,6 +1546,260 @@ class CoreHelpersTest(unittest.TestCase):
                 [node_bin, "-e", driver], capture_output=True, text=True, check=False
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_patch_zcall_binary_setup_timeout_is_idempotent_and_strict(self) -> None:
+        raw = b"\x90" * 16 + _ZCALL_SETUP_TIMEOUT_OLD + b"\x90" * 16
+        patched, changed = patch_zcall_binary_setup_timeout(raw)
+        self.assertTrue(changed)
+        self.assertIn(_ZCALL_SETUP_TIMEOUT_NEW, patched)
+        self.assertNotIn(_ZCALL_SETUP_TIMEOUT_OLD, patched)
+        self.assertEqual(len(patched), len(raw))
+
+        patched_again, changed_again = patch_zcall_binary_setup_timeout(patched)
+        self.assertFalse(changed_again)
+        self.assertEqual(patched_again, patched)
+
+        with self.assertRaises(ValueError):
+            patch_zcall_binary_setup_timeout(b"\x90" * 64)
+        with self.assertRaises(ValueError):
+            patch_zcall_binary_setup_timeout(
+                _ZCALL_SETUP_TIMEOUT_OLD + b"\x00" + _ZCALL_SETUP_TIMEOUT_OLD
+            )
+
+    def test_patch_zcall_incoming_upgrade_from_previous_patch(self) -> None:
+        incoming_sample = (
+            '"use strict";\n'
+            'const path = require("path");\n'
+            'const translate = (k) => k;\n'
+            'let win = null;\n'
+            'let ready = false, pending = null, onUserClose = null, locale = "vi";\n'
+            'function show(state, assetsDir) {\n'
+            '\tconst { BrowserWindow } = require("electron");\n'
+            '\tif (win && !win.isDestroyed()) {\n'
+            '\t\twin.setBounds(place(state));\n'
+            '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+            '\t\treturn;\n'
+            '\t}\n'
+            '\tready = false;\n'
+            '\tconst notice = win = new BrowserWindow({\n'
+            '\t\tshow: false,\n'
+            '\t\ttitle: "Zalo: " + translate("incoming"),\n'
+            '\t});\n'
+            '\tnotice.webContents.on("did-finish-load", () => {\n'
+            '\t\tnotice.showInactive();\n'
+            "\t\t// alwaysOnTop of the constructor does not reach a window shown later (X11:\n"
+            "\t\t// no _NET_WM_STATE_ABOVE, the notice stayed under Zalo's main window).\n"
+            '\t\tnotice.setAlwaysOnTop(true);\n'
+            '\t\tnotice.moveTop();\n'
+            '\t\tnotice.flashFrame(true);\n'
+            '\t});\n'
+            '\tnotice.on("close", () => {\n'
+            '\t\t// The engine-driven close() clears `win` first; reaching here with the\n'
+            '\t\t// notice still current means the user closed it, which declines the call.\n'
+            '\t\tif (win !== notice) return;\n'
+            '\t});\n'
+            '\tnotice.on("closed", () => {\n'
+            '\t\tif (win !== notice) return;\n'
+            '\t});\n'
+            '}\n'
+            'function close() {\n'
+            '}\n'
+            'function setLocale(nextLocale) {\n'
+            '\tif (win && !win.isDestroyed()) {\n'
+            '\t\twin.setTitle("Zalo: " + translate("incoming"));\n'
+            '\t}\n'
+            '}\n'
+            'function isOpen() {\n'
+            '\treturn !!(win && !win.isDestroyed());\n'
+            '}\n'
+            'module.exports = {\n'
+            '\tshow,\n'
+            '\tclose,\n'
+            '\tisOpen,\n'
+            '\tsetLocale,\n'
+            '\tsetOnUserClose\n'
+            '};\n'
+        )
+        fresh_patched, ch_fresh = patch_zcall_incoming_js(incoming_sample)
+        self.assertTrue(ch_fresh)
+        # Reconstruct previous patch output (with notifyMissed but without notifyOutgoingFailure)
+        start = fresh_patched.index("const outgoingFailureNotifs = new Set();")
+        end = fresh_patched.index("\nconst translate = (k) => k;", start)
+        prev_patched = (
+            fresh_patched[: start - 1]
+            + fresh_patched[end:]
+        ).replace(
+            "\tsetLocale,\n\tsetOnUserClose,\n\tnotifyMissed,\n\tnotifyOutgoingFailure\n};",
+            "\tsetLocale,\n\tsetOnUserClose,\n\tnotifyMissed\n};",
+            1,
+        )
+        self.assertNotIn("notifyOutgoingFailure", prev_patched)
+
+        upgraded, ch_up = patch_zcall_incoming_js(prev_patched)
+        self.assertTrue(ch_up)
+        self.assertEqual(upgraded, fresh_patched)
+        self.assertFalse(patch_zcall_incoming_js(upgraded)[1])
+
+    def test_outgoing_call_p2p_port_normalization_and_failure_ui_via_node(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+
+        main_sample = (
+            "// ZALO LINUX MAIN BADGE IPC START\n"
+            "  let _desktopFiles = null;\n"
+            "  app.setDesktopName('zalo');\n"
+            'const ki={createNotification:async(e,t,n={})=>{'
+            'const{body:r,icon:i,tag:a,silent:s}=n;if(a){const e=Ci.get(a);e&&Mi(e)}'
+            'const c=Oi.createNotiId(),l=await Oi.resolveIcon(i)||"",'
+            'u=new o.Notification({title:t,body:r,icon:l,silent:s});'
+            'return u.on("click",()=>{Oi.sendIpcToRenderer(wi.ON_CLICK,Pi(c,a))}),'
+            'u.on("show",()=>{Oi.sendIpcToRenderer(wi.ON_SHOW,Pi(c,a))}),'
+            'u.on("failed",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a,!0)),Li(Ci,Di,Ni,c))}),'
+            'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
+            '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c}};\n'
+            "function en(e,t=!1){if(e){e.show();}}\n"
+            'function w(){return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),_}\n'
+            "const exp={onSuccessUpdate:function(){_.isVisible()||_.showInactive()}};\n"
+            'function dispatch(e){switch(e.type){case"sendSignal":N.webContents.send("call-send-signal",e.command,e.data);break;}}\n'
+            'function bindIpc(e){e.on("call-send-to-native",(e,t)=>{t._optional?delete t._optional:Z(),C(t)});}\n'
+        )
+        patched_main, _ = patch_main_dist_js(main_sample)
+        dispatch_line = next(
+            l for l in patched_main.splitlines() if l.startswith("function dispatch(e)")
+        )
+        bind_line = next(
+            l for l in patched_main.splitlines() if l.startswith("function bindIpc(e)")
+        )
+
+        window_sample = (
+            'const CLOSE_DELAY_MS = 1500;\n'
+            'const incoming = require("./incoming");\n'
+            '// Closing the incoming notice without answering declines the call.\n'
+            'incoming.setOnUserClose(() => send({ action: "reject" }));\n'
+            'let closeTimer = null;\n'
+            'async function onEngineMessage(m) {\n'
+            '\tif (m.type === "state") {\n'
+            '\t\tif (m.phase === "incoming") {\n'
+            '\t\t\t// The Rust engine has already applied the missing-device policy.\n'
+            '\t\t\tlastState = m;\n'
+            '\t\t\tif (!incoming.isOpen()) camStartOff = false;\n'
+            '\t\t\tincoming.show(m, ASSETS_DIR);\n'
+            '\t\t\treturn;\n'
+            '\t\t}\n'
+            '\t\tif (incoming.isOpen()) {\n'
+            '\t\t\tincoming.close();\n'
+            '\t\t\t// Missed or declined before answering: nothing else to show.\n'
+            '\t\t\tif (m.phase === "ended") {\n'
+            '\t\t\t\tlastState = null;\n'
+            '\t\t\t\tcamStartOff = false;\n'
+            '\t\t\t\treturn;\n'
+            '\t\t\t}\n'
+            '\t\t}\n'
+            '\t\tlastState = m;\n'
+            '\t\tw.setTitle("Zalo Call - " + (m.name || "Zalo"));\n'
+            '\t} else if (m.type === "close") {\n'
+            '\t\tcamStartOff = false;\n'
+            '\t\tif (incoming.isOpen()) incoming.close();\n'
+            '\t\tpushState({\n'
+            '\t\t\t...lastState,\n'
+            '\t\t\tphase: "ended",\n'
+            '\t\t\tstatusCode: m.statusCode || "ended",\n'
+            '\t\t\tstatusParams: m.statusParams || {}\n'
+            '\t\t});\n'
+            '\t\tcloseTimer = setTimeout(() => {\n'
+            '\t\t\tlastState = null;\n'
+            '\t\t\tif (win && !win.isDestroyed()) win.destroy();\n'
+            '\t\t}, CLOSE_DELAY_MS);\n'
+            '\t}\n'
+            '}\n'
+            'function registerHandlers() {\n'
+            '\tipcMain.on("zcall-incoming-answer", (event, opts) => {\n'
+            '\t\tif (!isIncomingPage(event)) return;\n'
+            '\t});\n'
+            '\tipcMain.on("zcall-ui-action", (event, action) => {\n'
+            '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {}\n'
+            '\t});\n'
+            '}\n'
+        )
+        patched_win, _ = patch_zcall_window_js(window_sample)
+
+        driver = f"""
+const vm = require('vm'), assert = require('assert');
+// 1. Verify sendSignal 416/402 p2p port normalization & recvSignal 416/401 non-zero warning
+const sent = [], nativeSent = [], warns = [];
+let ipcHandler = null;
+const mainCtx = {{
+  N: {{ webContents: {{ send: (ch, cmd, data) => sent.push({{ ch, cmd, data }}) }} }},
+  Z: () => {{}},
+  C: (t) => nativeSent.push(t),
+  console: {{ warn: (...args) => warns.push(args) }},
+}};
+vm.runInNewContext({json.dumps(dispatch_line + "\n" + bind_line)}, mainCtx);
+mainCtx.dispatch({{ type: 'sendSignal', command: 416, data: {{ extendData: JSON.stringify({{ p2p: [{{ ip: '1.2.3.4', port: '11058', type: 1 }}] }}) + '\\n' }} }});
+assert.strictEqual(JSON.parse(sent[0].data.extendData).p2p[0].port, 11058);
+assert.ok(sent[0].data.extendData.endsWith('\\n'));
+// Already numeric port stays untouched
+const numPayload = JSON.stringify({{ p2p: [{{ ip: '1.2.3.4', port: 12345, type: 1 }}] }});
+mainCtx.dispatch({{ type: 'sendSignal', command: 402, data: {{ extendData: numPayload }} }});
+assert.strictEqual(sent[1].data.extendData, numPayload);
+// Invalid JSON stays intact
+mainCtx.dispatch({{ type: 'sendSignal', command: 416, data: {{ extendData: '{{bad' }} }});
+assert.strictEqual(sent[2].data.extendData, '{{bad');
+// Non-416/402 signal untouched
+const otherPayload = JSON.stringify({{ p2p: [{{ ip: '1.2.3.4', port: '9999' }}] }});
+mainCtx.dispatch({{ type: 'sendSignal', command: 401, data: {{ extendData: otherPayload }} }});
+assert.strictEqual(sent[3].data.extendData, otherPayload);
+// recvSignal warning on non-zero status
+mainCtx.bindIpc({{ on: (ch, fn) => {{ if (ch === 'call-send-to-native') ipcHandler = fn; }} }});
+ipcHandler({{}}, {{ type: 'recvSignal', command: 416, data: {{ status: 5, msg: 'bad param' }} }});
+ipcHandler({{}}, {{ type: 'recvSignal', command: 416, data: {{ status: 0, msg: 'ok' }} }});
+assert.strictEqual(warns.length, 1);
+assert.strictEqual(warns[0][0], '[uzalo-call] recvSignal');
+assert.strictEqual(warns[0][1], 416);
+assert.strictEqual(warns[0][3], 5);
+assert.strictEqual(nativeSent.length, 2);
+
+// 2. Verify window.js failure close delay (4500ms) and notifyOutgoingFailure gating
+const alerts = [], delays = [];
+const winCtx = {{
+  ASSETS_DIR: '/tmp/assets', lastState: null, camStartOff: false,
+  win: {{ isDestroyed: () => false, setTitle: () => {{}}, destroy: () => {{}} }},
+  w: {{ setTitle: () => {{}} }},
+  setTimeout: (_fn, ms) => {{ delays.push(ms); return delays.length; }},
+  clearTimeout: () => {{}},
+  ensureWindow: () => winCtx.win, pushState: (st) => {{ winCtx.lastState = st; }},
+  enterVideoMode: () => {{}}, send: () => {{}}, isIncomingPage: () => true,
+  ipcMain: {{ on: () => {{}} }},
+  require: (m) => m === './incoming' ? {{
+    setOnUserClose: () => {{}}, isOpen: () => false, show: () => {{}}, close: () => {{}},
+    notifyMissed: () => {{}},
+    notifyOutgoingFailure: (st, code) => alerts.push({{ name: st.name, code }}),
+  }} : {{ createStore: () => ({{}}) }},
+}};
+vm.runInNewContext({json.dumps(patched_win)}, winCtx);
+(async () => {{
+  // Outgoing recipientUnreachable -> alert + 4500ms
+  await winCtx.onEngineMessage({{ type: 'state', phase: 'outgoing', name: 'Mẹ' }});
+  await winCtx.onEngineMessage({{ type: 'close', statusCode: 'recipientUnreachable' }});
+  assert.deepStrictEqual(alerts, [{{ name: 'Mẹ', code: 'recipientUnreachable' }}]);
+  assert.strictEqual(delays[0], 4500);
+  // Outgoing manual cancel ('ended') -> no alert + 1500ms
+  await winCtx.onEngineMessage({{ type: 'state', phase: 'outgoing', name: 'Mẹ' }});
+  await winCtx.onEngineMessage({{ type: 'close', statusCode: 'ended' }});
+  assert.strictEqual(alerts.length, 1);
+  assert.strictEqual(delays[1], 1500);
+  // Connected call dropping with poorConnection -> no outgoing alert, 4500ms delay
+  await winCtx.onEngineMessage({{ type: 'state', phase: 'connected', name: 'Mẹ' }});
+  await winCtx.onEngineMessage({{ type: 'close', statusCode: 'poorConnection' }});
+  assert.strictEqual(alerts.length, 1);
+  assert.strictEqual(delays[2], 4500);
+}})().catch((e) => {{ console.error(e); process.exit(1); }});
+"""
+        proc = subprocess.run(
+            [node_bin, "-e", driver], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
 
 if __name__ == "__main__":

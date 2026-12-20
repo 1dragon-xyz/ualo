@@ -288,6 +288,64 @@ _INCOMING_RESOLVE_FN = """function resolveMainWindow() {
 \t}
 }"""
 
+# shortcut: patches pinned 26.12.10-e4dba2b zcall binary CALL_SETUP_TIMEOUT imm8 (15s->45s); upgrade trigger: update anchor or drop when upstream zalo-for-linux honors ZCALL_SETUP_TIMEOUT_MS / 45s
+_ZCALL_SETUP_TIMEOUT_OLD = bytes.fromhex(
+    "bf01000000e8ab1fd9ff4989c54983c50f0f80201b0000"
+)
+_ZCALL_SETUP_TIMEOUT_NEW = bytes.fromhex(
+    "bf01000000e8ab1fd9ff4989c54983c52d0f80201b0000"
+)
+
+_NOTIFY_MISSED_TAIL = '\t\tnotif.on("close", () => missedNotifs.delete(notif));\n\t\tnotif.show();\n\t} catch (_) {}\n}'
+
+_OUTGOING_FAILURE_FN = """const outgoingFailureNotifs = new Set();
+function notifyOutgoingFailure(state, statusCode, assetsDir) {
+\ttry {
+\t\tconst { Notification } = require("electron");
+\t\tif (!Notification || !Notification.isSupported()) return;
+\t\tconst peer = state && state.name ? String(state.name) : translate("unknownCaller");
+\t\tconst isEn = locale === "en";
+\t\tlet title = (isEn ? "Call could not connect — " : "Không kết nối được cuộc gọi — ") + peer;
+\t\tlet body = isEn
+\t\t\t? "Call failed to connect. Please try again."
+\t\t\t: "Cuộc gọi không thể thiết lập. Vui lòng thử lại.";
+\t\tif (statusCode === "recipientUnreachable") {
+\t\t\tbody = isEn
+\t\t\t\t? "Recipient could not be reached before ringing (timed out, not canceled by you). Zalo may label this as \\"You canceled\\"."
+\t\t\t\t: "Người nhận không liên lạc được trước khi đổ chuông (hết thời gian chờ, không phải do bạn hủy). Zalo có thể ghi là \\"Bạn đã hủy\\".";
+\t\t} else if (statusCode === "recipientNoAnswer") {
+\t\t\ttitle = (isEn ? "No answer — " : "Không có phản hồi — ") + peer;
+\t\t\tbody = isEn
+\t\t\t\t? "The recipient did not answer the call."
+\t\t\t\t: "Người nhận không trả lời cuộc gọi.";
+\t\t} else if (statusCode === "serverUnreachable") {
+\t\t\tbody = isEn
+\t\t\t\t? "Could not reach Zalo calling server. Please check your network and retry."
+\t\t\t\t: "Không kết nối được máy chủ gọi Zalo. Vui lòng kiểm tra mạng và thử lại.";
+\t\t} else if (statusCode === "poorConnection") {
+\t\t\tbody = isEn
+\t\t\t\t? "Call ended due to unstable connection."
+\t\t\t\t: "Cuộc gọi bị ngắt do kết nối mạng không ổn định.";
+\t\t}
+\t\tconst notif = new Notification({
+\t\t\ttitle,
+\t\t\tbody,
+\t\t\ticon: resolveBrandIcon(assetsDir),
+\t\t\turgency: "normal",
+\t\t\tsilent: true
+\t\t});
+\t\toutgoingFailureNotifs.add(notif);
+\t\tnotif.on("click", () => {
+\t\t\tfocusMainWindow();
+\t\t\ttry {
+\t\t\t\tnotif.close();
+\t\t\t} catch (_) {}
+\t\t});
+\t\tnotif.on("close", () => outgoingFailureNotifs.delete(notif));
+\t\tnotif.show();
+\t} catch (_) {}
+}"""
+
 _INCOMING_HELPERS = (
     """const fs = require("fs");
 const path = require("path");
@@ -459,7 +517,9 @@ function notifyMissed(state, assetsDir) {
 \t\tnotif.on("close", () => missedNotifs.delete(notif));
 \t\tnotif.show();
 \t} catch (_) {}
-}"""
+}
+"""
+    + _OUTGOING_FAILURE_FN
 )
 
 _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
@@ -552,11 +612,18 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         "\tsetLocale,\n\tsetOnUserClose\n};",
-        "\tsetLocale,\n\tsetOnUserClose,\n\tnotifyMissed\n};",
+        "\tsetLocale,\n\tsetOnUserClose,\n\tnotifyMissed,\n\tnotifyOutgoingFailure\n};",
     ),
 )
 
 _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        "const CLOSE_DELAY_MS = 1500;",
+        "const CLOSE_DELAY_MS = 1500;\n"
+        "const FAILURE_CLOSE_DELAY_MS = 4500;\n"
+        'const FAILURE_CLOSE_CODES = new Set(["recipientUnreachable", "recipientNoAnswer", "recipientDeclined", "recipientBusy", "callFailed", "serverUnreachable", "poorConnection", "disconnected"]);\n'
+        'const OUTGOING_ALERT_CODES = new Set(["recipientUnreachable", "recipientNoAnswer", "callFailed", "serverUnreachable", "poorConnection"]);',
+    ),
     (
         'const incoming = require("./incoming");\n// Closing the incoming notice without answering declines the call.\nincoming.setOnUserClose(() => send({ action: "reject" }));',
         'const incoming = require("./incoming");\n// Closing the incoming notice without answering declines the call.\nincoming.setOnUserClose(() => {\n\tincomingDismissedByUser = true;\n\tsend({ action: "reject" });\n});',
@@ -631,6 +698,35 @@ _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
         '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {',
         '\t\tif (action.action === "reject") incomingDismissedByUser = true;\n'
         '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {',
+    ),
+    (
+        "\t\tpushState({\n"
+        "\t\t\t...lastState,\n"
+        '\t\t\tphase: "ended",\n'
+        '\t\t\tstatusCode: m.statusCode || "ended",\n'
+        "\t\t\tstatusParams: m.statusParams || {}\n"
+        "\t\t});\n"
+        "\t\tcloseTimer = setTimeout(() => {\n"
+        "\t\t\tlastState = null;\n"
+        "\t\t\tif (win && !win.isDestroyed()) win.destroy();\n"
+        "\t\t}, CLOSE_DELAY_MS);",
+        "\t\tconst prevState = lastState;\n"
+        '\t\tconst closeCode = m.statusCode || "ended";\n'
+        "\t\tconst isFailureClose = FAILURE_CLOSE_CODES.has(closeCode);\n"
+        '\t\tif (prevState && prevState.phase === "outgoing" && OUTGOING_ALERT_CODES.has(closeCode) && typeof incoming.notifyOutgoingFailure === "function") {\n'
+        "\t\t\tincoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR);\n"
+        "\t\t}\n"
+        "\t\tpushState({\n"
+        "\t\t\t...lastState,\n"
+        '\t\t\tphase: "ended",\n'
+        "\t\t\tstatusCode: closeCode,\n"
+        "\t\t\tstatusParams: m.statusParams || {}\n"
+        "\t\t});\n"
+        "\t\tclearTimeout(closeTimer);\n"
+        "\t\tcloseTimer = setTimeout(() => {\n"
+        "\t\t\tlastState = null;\n"
+        "\t\t\tif (win && !win.isDestroyed()) win.destroy();\n"
+        "\t\t}, isFailureClose ? FAILURE_CLOSE_DELAY_MS : CLOSE_DELAY_MS);",
     ),
 )
 
@@ -760,6 +856,26 @@ _NOTI_WIN_DISABLE_PAIRS: tuple[tuple[str, str], ...] = (
     ),
 )
 
+def _make_call_v2_pairs(
+    win_var: str, start_fn: str, send_fn: str
+) -> tuple[tuple[str, str], ...]:
+    return (
+        (
+            f'case"sendSignal":{win_var}.webContents.send("call-send-signal",e.command,e.data);break;',
+            f'case"sendSignal":{{if((416===e.command||402===e.command)&&e.data&&"string"==typeof e.data.extendData){{try{{const t=JSON.parse(e.data.extendData);if(t&&Array.isArray(t.p2p)){{let n=!1;for(const r of t.p2p)r&&"string"==typeof r.port&&/^\\d+$/.test(r.port)&&(r.port=Number(r.port),n=!0);n&&(e.data.extendData=JSON.stringify(t)+"\\n")}}}}catch(_){{}}}}{win_var}.webContents.send("call-send-signal",e.command,e.data);break;}}',
+        ),
+        (
+            f'e.on("call-send-to-native",(e,t)=>{{t._optional?delete t._optional:{start_fn}(),{send_fn}(t)}})',
+            f'e.on("call-send-to-native",(e,t)=>{{t&&"recvSignal"===t.type&&(416===t.command||401===t.command)&&t.data&&0!==Number(t.data.status||0)&&console.warn("[uzalo-call] recvSignal",t.command,"status=",t.data.status,"msg=",t.data.msg||""),t._optional?delete t._optional:{start_fn}(),{send_fn}(t)}})',
+        ),
+    )
+
+
+_COMPACT_APP_PAIRS: tuple[tuple[str, str], ...] = (
+    *_NOTI_WIN_DISABLE_PAIRS,
+    *_make_call_v2_pairs("C", "Q", "w"),
+)
+
 _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "  let _desktopFiles = null;",
@@ -778,6 +894,7 @@ _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
         'function en(e,t=!1){if(e){if("linux"===process.platform){if(!e.isDestroyed()){if(e.isMinimized())e.restore();if(!e.isVisible())e.show();e.focus();if("function"==typeof e.moveTop)e.moveTop();}return;}',
     ),
     *_NOTI_WIN_DISABLE_PAIRS,
+    *_make_call_v2_pairs("N", "Z", "C"),
 )
 
 _PRELOAD_ATTENTION_BRIDGE = """
@@ -946,6 +1063,20 @@ def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
                     1,
                 )
             )
+    if (
+        "function notifyMissed(state, assetsDir)" in updated
+        and "function notifyOutgoingFailure(" not in updated
+    ):
+        legacy_exports = "\tsetLocale,\n\tsetOnUserClose,\n\tnotifyMissed\n};"
+        upgraded_exports = (
+            "\tsetLocale,\n\tsetOnUserClose,\n\tnotifyMissed,\n\tnotifyOutgoingFailure\n};"
+        )
+        if _NOTIFY_MISSED_TAIL in updated and legacy_exports in updated:
+            updated = updated.replace(
+                _NOTIFY_MISSED_TAIL,
+                _NOTIFY_MISSED_TAIL + "\n" + _OUTGOING_FAILURE_FN,
+                1,
+            ).replace(legacy_exports, upgraded_exports, 1)
     updated, _ = _apply_exact_replacements(
         updated, _ZCALL_INCOMING_PAIRS, "build/plugins/zcall/incoming.js"
     )
@@ -979,10 +1110,22 @@ def patch_main_dist_js(source: str) -> tuple[str, bool]:
     return updated, updated != source
 
 
+def patch_zcall_binary_setup_timeout(raw: bytes) -> tuple[bytes, bool]:
+    """Raise hardcoded CALL_SETUP_TIMEOUT in pinned zcall binary from 15s to 45s."""
+    if _ZCALL_SETUP_TIMEOUT_NEW in raw and _ZCALL_SETUP_TIMEOUT_OLD not in raw:
+        return raw, False
+    count = raw.count(_ZCALL_SETUP_TIMEOUT_OLD)
+    if count != 1:
+        raise ValueError(
+            f"Expected 1 occurrence for zcall CALL_SETUP_TIMEOUT anchor, found {count}"
+        )
+    return raw.replace(_ZCALL_SETUP_TIMEOUT_OLD, _ZCALL_SETUP_TIMEOUT_NEW, 1), True
+
+
 def patch_compact_app_js(source: str) -> tuple[str, bool]:
-    """Disable unused Linux znotification phantom window in compact-app bundle."""
+    """Disable unused Linux znotification window and normalize call-v2 p2p ports in compact-app bundle."""
     return _apply_exact_replacements(
-        source, _NOTI_WIN_DISABLE_PAIRS, "app/main-dist/compact-app.js"
+        source, _COMPACT_APP_PAIRS, "app/main-dist/compact-app.js"
     )
 
 
@@ -1207,5 +1350,14 @@ def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[st
         if preload_changed:
             _atomic_write_bytes(preload_path, updated_preload.encode("utf-8"))
             patched.append("app/main-dist/preload-render.js")
+
+    zcall_bin_path = appdir / "app" / "native" / "zcall" / "zcall"
+    if zcall_bin_path.is_file():
+        updated_zcall, zcall_changed = patch_zcall_binary_setup_timeout(
+            zcall_bin_path.read_bytes()
+        )
+        if zcall_changed:
+            _atomic_write_bytes(zcall_bin_path, updated_zcall, mode=0o755)
+            patched.append("app/native/zcall/zcall")
 
     return patched
