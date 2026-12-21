@@ -23,8 +23,8 @@ All launch media rendered locally (`$0` cloud SaaS, zero `ffmpeg zoompan` static
 
 | Asset | Path | Spec & Role |
 | :--- | :--- | :--- |
-| **Master Vector Mark** | [assets/brand/mark.svg](../assets/brand/mark.svg) | Single-source `64×64` squircle SVG (`#F46B2A -> #E95420 -> #77216F`) |
-| **24s Kinetic Demo Video** | [assets/demo/uzalo-v0.1.0-demo.mp4](../assets/demo/uzalo-v0.1.0-demo.mp4) | `1280×720`, `30 fps`, H.264 `yuv420p` (`+faststart`), 6 uneven beats (`3.0s / 4.5s / 3.5s / 4.5s / 4.0s / 4.5s`), Chrome CDP interactive UI motion + burned-in VN captions |
+| **Master Vector Mark** | [assets/brand/mark.svg](../assets/brand/mark.svg) | Single-source `64×64` Quiet Slate squircle SVG (`#475569 -> #1E293B -> #0F172A`, `#0D9488` `U` accent) |
+| **25s Benefit-First Demo Video** | [assets/demo/uzalo-v0.1.0-demo.mp4](../assets/demo/uzalo-v0.1.0-demo.mp4) | `1280×720`, `30 fps`, H.264 `yuv420p` (`+faststart`), `2×`-DPR Lanczos (zero zoom jitter), 6 user-benefit beats vs rivals + burned-in VN captions |
 | **Lightweight Demo GIF** | [assets/demo/uzalo-v0.1.0-demo.gif](../assets/demo/uzalo-v0.1.0-demo.gif) | `720px` wide, `12 fps` palette-optimized GIF for GitHub Release / README / forums |
 | **WCAG 1.2 Captions** | [assets/demo/uzalo-v0.1.0-demo.vtt](../assets/demo/uzalo-v0.1.0-demo.vtt) | Time-synced WebVTT caption sidecar matching all 6 beats |
 | **GitHub Social Card** | [store-assets/github-social-1280x640.png](../store-assets/github-social-1280x640.png) | `1280×640` flat RGB (`github-social` profile) |
@@ -129,7 +129,7 @@ Target file: `/home/anhdhnguyen/code/1dragon-website/src/lib/portfolio-data.ts` 
     protocol: "ubuntu://desktop",
     title: "UZalo (Zalo for Ubuntu)",
     status: "OSS // UBUNTU",
-    statusTone: "amber",
+    statusTone: "cyan",
     imageSrc: "/previews/uzalo.png",
     imageAlt: "UZalo dual-mode Ubuntu desktop client for Zalo with Attention Profiles and CLI self-test",
     description:

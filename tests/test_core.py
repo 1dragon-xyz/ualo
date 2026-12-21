@@ -172,8 +172,10 @@ class CoreHelpersTest(unittest.TestCase):
             self.assertTrue(recovered.settings.dark_mode)
 
     def test_ensure_icons_outputs_valid_png_and_ubuntu_brand(self) -> None:
-        self.assertIn("#E95420", ICON_SVG)
-        self.assertIn("#77216F", ICON_SVG)
+        self.assertIn("#1E293B", ICON_SVG)
+        self.assertIn("#0D9488", ICON_SVG)
+        self.assertIn("#0F172A", ICON_SVG)
+        self.assertNotIn("#0068FF", ICON_SVG.upper())
         with tempfile.TemporaryDirectory() as tmp:
             out = ensure_icons(Path(tmp))
             self.assertEqual(out["svg"].name, "uzalo.svg")

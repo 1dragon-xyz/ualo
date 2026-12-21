@@ -37,8 +37,8 @@ _UI_CSS = b"""
 .uzalo-snooze-banner {
   border-radius: 8px;
   padding: 6px 10px;
-  background-color: rgba(119, 33, 111, 0.22);
-  border: 1px solid rgba(119, 33, 111, 0.45);
+  background-color: rgba(51, 65, 85, 0.30);
+  border: 1px solid rgba(148, 163, 184, 0.45);
 }
 """
 

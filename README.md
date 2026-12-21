@@ -18,7 +18,7 @@
 2. **Tối ưu thuần cho Ubuntu hiện đại:** Chạy trực tiếp trên **Wayland + PipeWire/PulseAudio + Opus + gõ tiếng Việt `fcitx5`**, chụp màn hình Wayland (`zcap`), dán ảnh trực tiếp từ clipboard (`Ctrl+V` ở chế độ Web), và giao diện tối ZaDark / Dark-Light.
 3. **Nhẹ gấp nhiều lần máy ảo Windows:** Tiêu tốn khoảng **~380–560 MB RAM** thay vì phải khởi động cả hệ điều hành Windows tốn 4–8 GB RAM.
 4. **An toàn tài khoản & bảo mật dữ liệu:** Chỉ chạy giao thức/giao diện chính chủ (không giả lập API trái điều khoản), kiểm tra **SHA-256** khi tải AppImage, cô lập cấu hình/cache với quyền riêng tư `0700`/`0600`, và làm sạch tên file tải về tránh path traversal.
-5. **Nhận diện thương hiệu riêng trên Ubuntu:** Biểu tượng **UZ** phong cách Ubuntu (cam `#E95420` chuyển tím `#77216F`), không trùng lặp logo xanh của Zalo, tích hợp sẵn menu chuột phải trên Dock và System Tray.
+5. **Nhận diện tối giản, hòa hợp trên Ubuntu:** Biểu tượng **UZ** tông xám đá than (`#475569 -> #0F172A`) kết hợp điểm nhấn ngọc (`#0D9488`) hài hòa với nền sáng/tối của Zalo mà không trùng lặp logo xanh của Zalo, tích hợp sẵn menu chuột phải trên Dock và System Tray.
 6. **Cài đặt sạch trong thư mục người dùng:** Cài đặt và gỡ bỏ gọn gàng dưới `~/.local` và `~/.config` — **không cần quyền `sudo`**.
 
 ## Các chế độ hoạt động & Tinh chỉnh Desktop sẵn có

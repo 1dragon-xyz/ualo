@@ -42,36 +42,37 @@
 - **Banned Phrases:** `"revolutionary AI"`, `"game-changing"`, `"seamless synergy"`, `"unlock the power of"`, `"supercharge"`, `"official Zalo"`, `"Zalo chính thức"`, `"Ubuntu official"`
 
 ## 3. Visual World & Brand Packaging
-- **Artistic Mood & Materiality:** Calm, work-focused Ubuntu Yaru desktop instrument — native GTK 3 system surfaces (`Operate`) paired with warm Ubuntu orange-to-aubergine brand accents strictly reserved for the app mark, active status, and social/marketing cards (`Persuade`). Zero heavy card-in-card nesting or synthetic SaaS chrome.
-- **Mode & Store Firewall:** *Operate* surfaces inherit the user's native Ubuntu GTK 3 light/dark theme with slim `5px` scrollbars and zero focus-stealing popups; *Persuade* promo/social cards (`1280×640`, `1200×630`) pair the UZalo squircle mark with real unframed Ubuntu desktop captures (square corners, zero decorative device frames).
-- **Master Brand Mark (`uzalo/assets.py:ICON_SVG`):**
-  - Single geometric source (`4` shapes + `1` linear gradient on `64×64` viewBox): rounded-square squircle (`rx="15"` on `56×56`, ~26.8% corner radius) filled with Ubuntu orange-to-aubergine gradient, white speech bubble (`#FFFFFF`), orange `U` (`#E95420`), dark purple `Z` (`#5E2750`). Unread variant (`ICON_UNREAD_SVG`) adds a `#FF3B30` badge with `#FFFFFF` stroke.
-  - Exports: generated deterministically from one SVG source (`uzalo.svg`, `uzalo.png`, `uzalo-128.png`, `uzalo-unread.png`, plus 9 Desktop AppDir sizes `32–512px`); store/marketing raster exports (`16/48/128/512px`) derive from the same master vector.
+- **Artistic Mood & Materiality:** **Quiet Slate (`Xám Đá Than`)** — calm, cool-neutral Linux desktop instrument that harmonizes seamlessly around Zalo's light and ZaDark chat canvases without hot color clash or Zalo blue imitation. Native GTK 3 system surfaces (`Operate`) paired with matte obsidian-slate surfaces (`#0F172A` / `#1E293B`) and a restrained muted-teal brand accent (`#0D9488`) on the app mark and social/marketing cards (`Persuade`). Zero heavy card-in-card nesting or synthetic SaaS chrome.
+- **Mode & Store Firewall:** *Operate* surfaces inherit the user's native Ubuntu GTK 3 light/dark theme with slim `5px` scrollbars and zero focus-stealing popups; *Persuade* promo/social cards (`1280×640`, `1200×630`, `1200×628`, `1200×627`) pair the Quiet Slate UZalo squircle mark with crisp desktop proof UI (square corners, zero decorative device frames).
+- **Master Brand Mark (`uzalo/assets.py:ICON_SVG`, exported to `assets/brand/mark.svg`):**
+  - Single geometric source (`4` shapes + `1` linear gradient on `64×64` viewBox): rounded-square squircle (`rx="15"` on `56×56`, ~26.8% corner radius, crisp `1px` `#475569` outer keyline for dark docks) filled with Quiet Slate gradient (`#475569 -> #1E293B -> #0F172A`), white speech bubble (`#FFFFFF`), muted-teal `U` (`#0D9488`), deep slate `Z` (`#0F172A`). Unread variant (`ICON_UNREAD_SVG`) adds a `#FF3B30` badge with `#FFFFFF` stroke.
+  - Exports: generated deterministically from one SVG source (`uzalo.svg`, `uzalo.png`, `uzalo-128.png`, `uzalo-unread.png`, plus 9 Desktop AppDir sizes `32–512px`); marketing/social assets derive from the same master vector.
 - **Area-Share Palette Ratios & Tokens (`uzalo/assets.py`, `uzalo/ui_attention.py`, `uzalo/injected.py`):**
-  - *Area Share:* `~70% native Ubuntu/Yaru ground & surface / ~20% system text & hairline dividers / ~7% Ubuntu aubergine tint & status / ~3% Ubuntu orange brand mark & unread badge`
-  - `--brand-orange-start`: `#F46B2A` (0% mark gradient stop)
-  - `--brand-orange`: `#E95420` (55% mark gradient & `U` glyph)
-  - `--brand-purple`: `#77216F` (100% mark gradient & `.uzalo-snooze-banner` tint `rgba(119, 33, 111, 0.22)` / border `0.45`)
-  - `--brand-ink-purple`: `#5E2750` (`Z` glyph & dark aubergine anchor)
+  - *Area Share:* `~72% native Ubuntu/Yaru or cool obsidian ground & surface / ~20% slate-neutral text & 1px hairlines / ~6% cool slate status tint / ~2% muted-teal U accent & unread indicator`
+  - `--brand-slate-top`: `#475569` (0% mark gradient stop & subtle dark-dock keyline)
+  - `--brand-slate-mid`: `#1E293B` (55% mark gradient & elevated slate surface)
+  - `--brand-slate-deep`: `#0F172A` (100% mark gradient, ground anchor & `Z` glyph)
+  - `--brand-teal`: `#0D9488` (`U` glyph & restrained highlight accent; `#2DD4BF` on dark `Persuade` surfaces for `>= 7:1` contrast)
+  - `--snooze-tint`: `rgba(51, 65, 85, 0.30)` / border `rgba(148, 163, 184, 0.45)` (`.uzalo-snooze-banner`)
   - `--mark-bubble`: `#FFFFFF`
   - `--status-ok`: `#22C55E` (`.uzalo-status-ok` in GTK settings)
   - `--badge-unread`: `#FF3B30` (strictly reserved for unread indicator dots)
   - `--scrollbar-thumb`: `rgba(130, 140, 155, 0.35)` (hover `0.60`, Web Lite)
 - **Typography Pairing & Scale (`<= 2` families, `<= 3` body sizes):**
   - UI & Overlay Sans: Ubuntu system sans (`Ubuntu`, `-apple-system`, `"Segoe UI"`, `Roboto`, sans-serif) with full Vietnamese diacritic metrics (`13px` section titles bold, `12px` muted helper copy at `0.76` opacity).
-  - Mono (CLI / SHA-256 / Diagnostics): Ubuntu Mono / `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` with `tabular-nums`.
+  - Mono (CLI / Diagnostics): Ubuntu Mono / `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` with `tabular-nums`.
 - **Quantitative Visual Rules:**
   1. Keep GTK settings typography within `2` sizes (`13px` section title, `12px` helper text) on native Yaru ground.
-  2. Reserve `#E95420 -> #77216F` gradient strictly for the `UZ` mark and marketing accents (`<= 10%` viewport area).
+  2. Reserve `#0D9488` / `#2DD4BF` teal strictly as a `<= 6%` focal accent — never flood panels or imitate Zalo `#0068FF` blue.
   3. Restrict `#FF3B30` exclusively to unread tray/badge dots — never decorative banners or buttons.
   4. Keep Web Lite scrollbars `5px` wide on transparent tracks with zero overlaid promotional banners.
-- **Signature Tactile / Visual Moment (`Operate`):** **Attention Profile & Persistent Thread-Routing Flow** — switching between `Tương tác nhanh`, `Cân bằng`, and `Tập trung sâu` (plus `Tạm yên lặng` aubergine status strip) routes silenced chats cleanly into persistent per-conversation Ubuntu Notification cards that jump straight into the exact thread on click without stealing keyboard focus.
+- **Signature Tactile / Visual Moment (`Operate`):** **Attention Profile & Persistent Thread-Routing Flow** — switching between `Tương tác nhanh`, `Cân bằng`, and `Tập trung sâu` (plus `Tạm yên lặng` cool-slate status strip) routes silenced chats cleanly into persistent per-conversation Ubuntu Notification cards that jump straight into the exact thread on click without stealing keyboard focus.
 - **Advisory Allowlist:**
   - none
 
 ## 4. Motion & Video/Demo Direction
 - **UI Motion Thesis:** Desktop-native restraint — *Operate* transitions stay `0–150ms` (GTK native button/popover feedback; zero attention-stealing window popups or focus grabs in `calm` / `deep_focus`). Respect GNOME `gtk-enable-animations=false` and `prefers-reduced-motion: reduce` with full functional parity.
-- **Rendered Launch Demo (`assets/demo/uzalo-v0.1.0-demo.mp4` + `.gif` + `.vtt`):** `24.0s` `1280×720` `30 fps` deterministic Chrome-CDP kinetic UI demo (`0` `ffmpeg zoompan` slideshow jitter) across 6 uneven beats (`3.0s` macro RAM hook -> `4.5s` zero-`sudo` `./install.sh` + `SELF_TEST_OK` -> `3.5s` causal cursor GTK `deep_focus` click -> `4.5s` Ubuntu Notification card -> thread jump -> `4.0s` Dual-Mode + `Ctrl+Shift+M` Focus Mode -> `4.5s` closing MIT CTA) with WCAG 1.2 captions.
+- **Rendered Launch Demo (`assets/demo/uzalo-v0.1.0-demo.mp4` + `.gif` + `.vtt`):** `25.0s` `1280×720` `30 fps` rock-steady benefit-first Chrome-CDP demo (`2×` DPR -> Lanczos downscale, **zero CSS `scale`/zoom jitter**, **zero `ffmpeg zoompan`**) focusing strictly on daily user relief and market differentiation over 6 beats (Hook vs 6 GB VM / broken web calls -> Smooth native calls at ~400 MB -> Focus Modes rivals lack -> 1-click grouped Ubuntu Notifications -> Lightweight Web Mode + 100% official account safety -> Open-source MIT CTA) with WCAG 1.2 captions.
 - **Audio / VO Mood:** Silent captioned launch demo (`uzalo-v0.1.0-demo.vtt`) or calm Vietnamese spoken walkthrough (`-14 LUFS`, WCAG 1.2 captions).
 
 ## 5. Distribution, Content & Growth Loop

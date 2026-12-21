@@ -1,19 +1,19 @@
 WEBVTT
 
-00:00.000 --> 00:03.000
-Dùng Zalo trên Ubuntu không cần bật máy ảo Windows nặng 6 GB.
+00:00.000 --> 00:03.500
+Dùng Zalo trên Ubuntu sao phải đánh đổi giữa máy ảo nặng hay mất gọi điện?
 
-00:03.000 --> 00:07.500
-Cài một lệnh không cần sudo, xác thực SHA-256 và tự vá lỗi Wayland.
+00:03.500 --> 00:08.000
+UZalo gọi thoại, gọi video mượt — nhưng nhẹ hơn 10 lần máy ảo Windows.
 
-00:07.500 --> 00:11.000
-Chuyển nhanh Chế độ Tập trung sâu ngay trên cửa sổ GTK 3.
+00:08.000 --> 00:13.500
+Làm việc không bị làm phiền với 3 chế độ Tập trung — ưu tiên tin VIP & gọi gấp.
 
-00:11.000 --> 00:15.500
-Gom tin gọn trong Ubuntu Notifications — bấm thẻ mở thẳng đúng hội thoại.
+00:13.500 --> 00:18.000
+Mọi tin nhắn gom gọn vào thông báo Ubuntu — bấm 1 lần mở thẳng đúng hội thoại.
 
-00:15.500 --> 00:19.500
-Vừa gọi điện PipeWire native vừa có chế độ Web siêu nhẹ Ctrl+Shift+M.
+00:18.000 --> 00:21.500
+Linh hoạt 2 chế độ, chạy 100% luồng Zalo chính chủ, cài gọn không cần mật khẩu hệ thống.
 
-00:19.500 --> 00:24.000
-UZalo v0.1.0 — Mã nguồn mở MIT cho Ubuntu trên GitHub.
+00:21.500 --> 00:25.000
+UZalo — Gọn, mượt, giữ sự tập trung trên Ubuntu. Miễn phí & Mã nguồn mở.

@@ -32,30 +32,30 @@ DESKTOP_ICON_TARGETS: tuple[tuple[str, int], ...] = (
 ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
     <linearGradient id="uzGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F46B2A"/>
-      <stop offset="55%" stop-color="#E95420"/>
-      <stop offset="100%" stop-color="#77216F"/>
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="55%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#uzGrad)"/>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#uzGrad)" stroke="#475569" stroke-width="1"/>
   <path d="M15 19c0-3.3 2.7-6 6-6h22c3.3 0 6 2.7 6 6v17c0 3.3-2.7 6-6 6H29l-8.5 7c-.8.6-2 .1-2-1v-6.2C16.4 40.9 15 39 15 36.8V19z" fill="#FFFFFF"/>
-  <path d="M20 20h3.3v9.2c0 1.8 1.1 2.9 2.7 2.9s2.7-1.1 2.7-2.9V20H32v9.4c0 3.6-2.4 5.9-6 5.9s-6-2.3-6-5.9V20z" fill="#E95420"/>
-  <path d="M34.5 20h10v2.9l-6.4 9.5h6.4v2.9h-10v-2.9l6.4-9.5h-6.4V20z" fill="#5E2750"/>
+  <path d="M20 20h3.3v9.2c0 1.8 1.1 2.9 2.7 2.9s2.7-1.1 2.7-2.9V20H32v9.4c0 3.6-2.4 5.9-6 5.9s-6-2.3-6-5.9V20z" fill="#0D9488"/>
+  <path d="M34.5 20h10v2.9l-6.4 9.5h6.4v2.9h-10v-2.9l6.4-9.5h-6.4V20z" fill="#0F172A"/>
 </svg>
 """
 
 ICON_UNREAD_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
     <linearGradient id="uzGradU" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F46B2A"/>
-      <stop offset="55%" stop-color="#E95420"/>
-      <stop offset="100%" stop-color="#77216F"/>
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="55%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#uzGradU)"/>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#uzGradU)" stroke="#475569" stroke-width="1"/>
   <path d="M15 19c0-3.3 2.7-6 6-6h22c3.3 0 6 2.7 6 6v17c0 3.3-2.7 6-6 6H29l-8.5 7c-.8.6-2 .1-2-1v-6.2C16.4 40.9 15 39 15 36.8V19z" fill="#FFFFFF"/>
-  <path d="M20 20h3.3v9.2c0 1.8 1.1 2.9 2.7 2.9s2.7-1.1 2.7-2.9V20H32v9.4c0 3.6-2.4 5.9-6 5.9s-6-2.3-6-5.9V20z" fill="#E95420"/>
-  <path d="M34.5 20h10v2.9l-6.4 9.5h6.4v2.9h-10v-2.9l6.4-9.5h-6.4V20z" fill="#5E2750"/>
+  <path d="M20 20h3.3v9.2c0 1.8 1.1 2.9 2.7 2.9s2.7-1.1 2.7-2.9V20H32v9.4c0 3.6-2.4 5.9-6 5.9s-6-2.3-6-5.9V20z" fill="#0D9488"/>
+  <path d="M34.5 20h10v2.9l-6.4 9.5h6.4v2.9h-10v-2.9l6.4-9.5h-6.4V20z" fill="#0F172A"/>
   <circle cx="51" cy="13" r="10.5" fill="#FF3B30" stroke="#FFFFFF" stroke-width="2.5"/>
 </svg>
 """
