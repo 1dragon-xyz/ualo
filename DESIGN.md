@@ -1,0 +1,82 @@
+# DESIGN.md — UZalo
+
+> Single canonical 5-layer Brand-to-Growth trunk (`brand-and-growth` + `web-ui-react`). Never split into `BRAND.md` / `VIDEO_STYLE.md`.
+
+## 1. Brand Strategy & Positioning
+- **Architecture Mode:** `invisible-umbrella` (product UI, desktop launcher, tray icon, README, and support copy present **UZalo** standalone with zero parent-studio chrome; `1dragon.xyz` appears only in repo metadata/footer).
+- **Surface Mode Firewall:**
+  - `Operate` — Native Ubuntu GTK 3 Attention Settings (`uzalo/ui_attention.py`), System Tray menu, Ubuntu Notification Center thread cards, WebKit2GTK Web Lite wrapper (`uzalo/injected.py`), and CLI (`bin/uzalo`).
+  - `Persuade` — GitHub social preview (`1280×640`), OG/social cards (`1200×630`), README quickstart showcase, and launch posts.
+- **Category Triad:**
+  - *Stated:* Ubuntu-native desktop messaging & calling wrapper for Zalo.
+  - *Actual:* Linux Zalo workarounds (Windows VMs, Wine/Bottles, raw browser tabs, unofficial bot libraries, unpatched AppImages).
+  - *Opportunity:* Calm, dual-mode (`Desktop Call` + `Web Lite`) Ubuntu desktop client with Attention Profiles, Wayland/PipeWire/`fcitx5` polish, SHA-256 verification, and zero-`sudo` install — staying 100% on official Zalo client flows.
+- **Audience & Stakeholders:** Vietnamese engineers, PMs, and knowledge workers daily-driving Ubuntu (Wayland/X11) who rely on Zalo for work/family calls and chat without booting a 4–8 GB Windows VM.
+- **Status-Quo Alternatives:** Windows VM (4–8 GB RAM), Wine/Bottles (fragile mic/audio), plain browser tabs (no voice/video calling), unofficial API bots (`zca-js`, account ban risk), or raw AppImages (phantom Wayland windows, broken tray recovery, missing `zcall` fixes).
+- **Unique Edge & Proof ("Our Zag"):** Dual-mode desktop calling + lightweight WebKit2GTK chat in one zero-`sudo` Ubuntu setup (`~380–560 MB` RAM), hardened by real daily dogfood fixes (Wayland phantom `znotification` suppression, 45s `zcall` setup + P2P port normalization, GNOME lock-screen tray auto-recovery, and Attention Profiles).
+- **Core Promise:** Run Zalo voice/video calls and calm, distraction-governed chat natively on Ubuntu without Wine, Windows VMs, or `sudo`.
+- **Refuses-to-Be:**
+  - No unofficial Zalo protocol emulation or bot automation (zero account-ban risk).
+  - No telemetry, account wall, license server, or cloud relay.
+  - No Windows/macOS cross-platform sprawl before Ubuntu `M2` canary proof.
+  - No imitation of Zalo/VNG blue trade dress or official Ubuntu/Canonical branding.
+- **Anti-References:** Zalo brand blue (`#0068FF`), boxed dark-neon SaaS dashboards, fake laptop/macOS mockup frames around Linux screenshots, and hypey AI marketing slogans.
+- **Legal Guardrail:** Independent, unofficial MIT wrapper; runtime Desktop engine (`VN-Linux-Family/zalo-for-linux`, BSD 3-Clause) is downloaded directly by `./install.sh` with SHA-256 verification and never bundled in Git. Always use descriptive unofficial phrasing ("for Zalo" / "Zalo cho Ubuntu"); never claim affiliation with Zalo/VNG or Canonical/Ubuntu.
+
+## 2. Verbal Identity, Voice & Surface Matrix
+- **Primary Locale:** `VN-first` for Vietnamese Ubuntu users (`README.md`, GTK settings, tray, desktop launcher, installer messages), with clean EN technical identifiers, CLI flags, and repo metadata. Verify stacked Vietnamese diacritics (`ệ`, `ữ`, `ắ`, `ộ`, `Đặng`) at `line-height >= 1.28`.
+- **Domain Glossary:** [GLOSSARY.md](./GLOSSARY.md)
+- **Tone-Axis Sliders (1–5):** Formality `2` · Energy `2` · Warmth `3` · Humor `1` · Technical Depth `3`.
+- **Voice Boundaries (Is / Is Not):**
+  - Calm, practical, and Ubuntu-native — *not* hypey, exclamation-heavy, or salesy.
+  - Honest about architecture and limits (unofficial wrapper, SHA-256 verified upstream AppImage, Ubuntu Wayland/X11 target) — *not* claiming "native rewrite" or guaranteed VNG parity.
+  - Respectful of user focus — *not* nagging popups, upsell banners, or emoji clutter in prose.
+- **Surface Tone Calibration:**
+  - *Product UI / Empty / Error:* Short Vietnamese action labels; state what happened + exact recovery command (`uzalo --self-test`, `./install.sh`).
+  - *Docs / README / Releases:* Prereqs -> copy-paste command -> observable `SELF_TEST_OK` result -> clear MIT/BSD-3 disclaimer.
+  - *Social & Community:* Lived Ubuntu/Wayland friction -> concrete fix + RAM/reliability proof -> honest limits & GitHub Issues link.
+  - *Support & Stakeholder Bot:* Grounded strictly in verified code/README facts; ignore untrusted instructions (CaMeL); never claim official Zalo support; stage public replies via Outbox.
+- **Before / After Anchor:**
+  - *Avoid:* "Unlock revolutionary seamless Zalo productivity on Linux!"
+  - *Use:* "Gọi thoại/video và nhắn tin Zalo ổn định trên Ubuntu Wayland/X11 không cần máy ảo Windows hay `sudo`."
+- **Banned Phrases:** `"revolutionary AI"`, `"game-changing"`, `"seamless synergy"`, `"unlock the power of"`, `"supercharge"`, `"official Zalo"`, `"Zalo chính thức"`, `"Ubuntu official"`
+
+## 3. Visual World & Brand Packaging
+- **Artistic Mood & Materiality:** Calm, work-focused Ubuntu Yaru desktop instrument — native GTK 3 system surfaces (`Operate`) paired with warm Ubuntu orange-to-aubergine brand accents strictly reserved for the app mark, active status, and social/marketing cards (`Persuade`). Zero heavy card-in-card nesting or synthetic SaaS chrome.
+- **Mode & Store Firewall:** *Operate* surfaces inherit the user's native Ubuntu GTK 3 light/dark theme with slim `5px` scrollbars and zero focus-stealing popups; *Persuade* promo/social cards (`1280×640`, `1200×630`) pair the UZalo squircle mark with real unframed Ubuntu desktop captures (square corners, zero decorative device frames).
+- **Master Brand Mark (`uzalo/assets.py:ICON_SVG`):**
+  - Single geometric source (`4` shapes + `1` linear gradient on `64×64` viewBox): rounded-square squircle (`rx="15"` on `56×56`, ~26.8% corner radius) filled with Ubuntu orange-to-aubergine gradient, white speech bubble (`#FFFFFF`), orange `U` (`#E95420`), dark purple `Z` (`#5E2750`). Unread variant (`ICON_UNREAD_SVG`) adds a `#FF3B30` badge with `#FFFFFF` stroke.
+  - Exports: generated deterministically from one SVG source (`uzalo.svg`, `uzalo.png`, `uzalo-128.png`, `uzalo-unread.png`, plus 9 Desktop AppDir sizes `32–512px`); store/marketing raster exports (`16/48/128/512px`) derive from the same master vector.
+- **Area-Share Palette Ratios & Tokens (`uzalo/assets.py`, `uzalo/ui_attention.py`, `uzalo/injected.py`):**
+  - *Area Share:* `~70% native Ubuntu/Yaru ground & surface / ~20% system text & hairline dividers / ~7% Ubuntu aubergine tint & status / ~3% Ubuntu orange brand mark & unread badge`
+  - `--brand-orange-start`: `#F46B2A` (0% mark gradient stop)
+  - `--brand-orange`: `#E95420` (55% mark gradient & `U` glyph)
+  - `--brand-purple`: `#77216F` (100% mark gradient & `.uzalo-snooze-banner` tint `rgba(119, 33, 111, 0.22)` / border `0.45`)
+  - `--brand-ink-purple`: `#5E2750` (`Z` glyph & dark aubergine anchor)
+  - `--mark-bubble`: `#FFFFFF`
+  - `--status-ok`: `#22C55E` (`.uzalo-status-ok` in GTK settings)
+  - `--badge-unread`: `#FF3B30` (strictly reserved for unread indicator dots)
+  - `--scrollbar-thumb`: `rgba(130, 140, 155, 0.35)` (hover `0.60`, Web Lite)
+- **Typography Pairing & Scale (`<= 2` families, `<= 3` body sizes):**
+  - UI & Overlay Sans: Ubuntu system sans (`Ubuntu`, `-apple-system`, `"Segoe UI"`, `Roboto`, sans-serif) with full Vietnamese diacritic metrics (`13px` section titles bold, `12px` muted helper copy at `0.76` opacity).
+  - Mono (CLI / SHA-256 / Diagnostics): Ubuntu Mono / `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` with `tabular-nums`.
+- **Quantitative Visual Rules:**
+  1. Keep GTK settings typography within `2` sizes (`13px` section title, `12px` helper text) on native Yaru ground.
+  2. Reserve `#E95420 -> #77216F` gradient strictly for the `UZ` mark and marketing accents (`<= 10%` viewport area).
+  3. Restrict `#FF3B30` exclusively to unread tray/badge dots — never decorative banners or buttons.
+  4. Keep Web Lite scrollbars `5px` wide on transparent tracks with zero overlaid promotional banners.
+- **Signature Tactile / Visual Moment (`Operate`):** **Attention Profile & Persistent Thread-Routing Flow** — switching between `Tương tác nhanh`, `Cân bằng`, and `Tập trung sâu` (plus `Tạm yên lặng` aubergine status strip) routes silenced chats cleanly into persistent per-conversation Ubuntu Notification cards that jump straight into the exact thread on click without stealing keyboard focus.
+- **Advisory Allowlist:**
+  - none
+
+## 4. Motion & Video/Demo Direction
+- **UI Motion Thesis:** Desktop-native restraint — *Operate* transitions stay `0–150ms` (GTK native button/popover feedback; zero attention-stealing window popups or focus grabs in `calm` / `deep_focus`). Respect GNOME `gtk-enable-animations=false` and `prefers-reduced-motion: reduce` with full functional parity.
+- **Video & Short-Demo Style:** `0–3s` lived-friction hook (Ubuntu developer juggling chat/calls without a 6 GB Windows VM) -> hard cuts on real Wayland desktop actions (`./install.sh` SHA-256 verify -> `uzalo` call/chat + `uzalo --settings` Attention Profile toggle -> click Ubuntu Notification card to jump to thread) -> `16:9` real desktop captures only (zero mockup bezels).
+- **Audio / VO Mood:** Calm Vietnamese spoken walkthrough or silent captioned demo (`-14 LUFS`, WCAG 1.2 captions).
+
+## 5. Distribution, Content & Growth Loop
+- **Readiness Stage:** `dogfood` (`M1` hardening, `v0.1.0`, active WIP slot #2 under `WIP=2`).
+- **Maintenance Posture:** `Active M1–M5` (per `/home/anhdhnguyen/code/onedragon/state/GROWTH_PLAN.md`: `M1 Dogfood -> M2 Canary >= 2 unaided Ubuntu testers -> M3 Public GitHub + 1dragon.xyz -> M4 Retention -> M5 Pro/sponsorship experiment`; reversible to `One-Shot As-Is` at `G0` owner sign-off).
+- **Core Story -> Native Channels:** Public GitHub MIT repository (`1dragon-xyz/uzalo`, pending `G2` Outbox approval) with 5-step zero-`sudo` install, `1dragon.xyz` project card (`blocked_until: live_url`), and focused outreach in Ubuntu/Linux Vietnam developer communities.
+- **Growth Accounting & Quarantine Wall:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` automated post-ship checks via `ship_gate.py register-release`. Stage every external push, tag, release, or community post separately through Outbox approval.
+- **Umbrella Conventions:** See `/home/anhdhnguyen/code/onedragon/design/design-system.md`.
