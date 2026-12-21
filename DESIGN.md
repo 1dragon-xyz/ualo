@@ -75,8 +75,8 @@
 - **Audio / VO Mood:** Calm Vietnamese spoken walkthrough or silent captioned demo (`-14 LUFS`, WCAG 1.2 captions).
 
 ## 5. Distribution, Content & Growth Loop
-- **Readiness Stage:** `dogfood` (`M1` hardening, `v0.1.0`, active WIP slot #2 under `WIP=2`).
-- **Maintenance Posture:** `Active M1–M5` (per `/home/anhdhnguyen/code/onedragon/state/GROWTH_PLAN.md`: `M1 Dogfood -> M2 Canary >= 2 unaided Ubuntu testers -> M3 Public GitHub + 1dragon.xyz -> M4 Retention -> M5 Pro/sponsorship experiment`; reversible to `One-Shot As-Is` at `G0` owner sign-off).
+- **Readiness Stage:** `public-rc` (`M1 Dogfood complete -> Direct Public M3 v0.1.0`, active WIP slot #2 under `WIP=2`).
+- **Maintenance Posture:** `Active (Direct Public M1 -> M3 -> M4/M5)` (owner locked `2026-12-21`: daily dogfood complete; ship publicly on GitHub to gather real Ubuntu user feedback directly instead of gating on private `M2` canary).
 - **Core Story -> Native Channels:** Public GitHub MIT repository (`1dragon-xyz/uzalo`, pending `G2` Outbox approval) with 5-step zero-`sudo` install, `1dragon.xyz` project card (`blocked_until: live_url`), and focused outreach in Ubuntu/Linux Vietnam developer communities.
 - **Growth Accounting & Quarantine Wall:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` automated post-ship checks via `ship_gate.py register-release`. Stage every external push, tag, release, or community post separately through Outbox approval.
 - **Umbrella Conventions:** See `/home/anhdhnguyen/code/onedragon/design/design-system.md`.

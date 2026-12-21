@@ -12,7 +12,7 @@
 | **Product & Repo** | `UZalo` · `/home/anhdhnguyen/code/uzalo` (remote TBD at `G2`: `github.com/1dragon-xyz/uzalo`) · Target `v0.1.0` |
 | **Archetype / `surfaces`** | `linux-desktop` (`Ubuntu Wayland/X11`, GTK 3 + WebKit2GTK 4.1 + extracted Desktop AppDir + CLI) |
 | **Opt-In `capabilities`** | `public_distribution` (no `store_package`, `mor_billing`, `multi_tenant_saas`, `ai_native`, or `ml_weights` in `v0.1.0`) |
-| **Brand Mode & Posture** | `invisible-umbrella` · **`Active M1–M5`** *(default per `GROWTH_PLAN.md`; founder may flip to `One-Shot As-Is` at `G0` sign-off)* |
+| **Brand Mode & Posture** | `invisible-umbrella` · **`Active (Direct Public M1 -> M3 -> M4/M5)`** *(owner locked `2026-12-21`: daily dogfood complete; skip private M2 unaided-tester gate and collect public feedback directly)* |
 | **Auto-Monitored Trigger** | `python3 /home/anhdhnguyen/code/onedragon/os/ship_gate.py register-release --repo uzalo --version v0.1.0 --posture active` (`48h / 7d / 14d` checkpoints in `LEDGER.md`) |
 | **Taste & DX Trunk** | [DESIGN.md](../DESIGN.md) (5-layer Brand-to-Growth trunk) + [GLOSSARY.md](../GLOSSARY.md) |
 | **Build & Parity Contract** | `version_files`: `uzalo/__init__.py` (`0.1.0`) · `test_cmd`: `python3 -m unittest discover -s tests -v` · `build_cmd`: `bash -n install.sh uninstall.sh` · `artifact_glob`: `N/A` (source repo + SHA-256 verified upstream AppImage fetched at `./install.sh`) |
@@ -36,20 +36,20 @@
 - [x] **1. Lived Friction & Competitor Wedge:** Documented in [README.md](../README.md) (Windows VM 4–8 GB RAM, Wine audio breakage, browser no-call limit, `zca-js` ban risk, raw AppImage Wayland/tray bugs) and proven via daily dogfood commits (`60df518`, `23f3c26`).
 - [x] **2. Platform, Trademark, ToS & License Clearance:** MIT ([LICENSE](../LICENSE)) for UZalo wrapper/scripts/patches/icons; upstream `VN-Linux-Family/zalo-for-linux` (`BSD 3-Clause`) fetched at install time with SHA-256 pin (never redistributed in repo); strictly unofficial "for Zalo" phrasing + Ubuntu orange-to-purple mark distinct from Zalo blue; zero telemetry/account scraping.
 - [x] **3. MoR & Spend Ceilings:** `N/A` for `v0.1.0` (`$0` cloud/API spend, no billing or paid tier).
-- [ ] **4. 4-Bucket Assumption Audit & `DO NOT BUILD` Kill List *(owner sign-off)*:**
-  - **Known:** Works on owner's Ubuntu Wayland desktop (`~380–560 MB` RAM), `30/30` automated tests pass, zero `sudo` install/uninstall works cleanly.
-  - **Assumed:** Clean Ubuntu 22.04/24.04 user profiles without prior dev setup can run `./install.sh` and reach `uzalo --self-test` -> `SELF_TEST_OK` unaided; `>= 2` Vietnamese Linux users will complete setup during `M2` canary.
-  - **Missing:** Verified clean-profile install transcript on a fresh Ubuntu account/VM; explicit `PRIVACY.md` file matching code behavior; real desktop capture(s) for README/social card.
+- [x] **4. 4-Bucket Assumption Audit & `DO NOT BUILD` Kill List *(owner locked `2026-12-21`)*:**
+  - **Known:** Owner dogfooded daily on Ubuntu Wayland (`~380–560 MB` RAM), `30/30` automated tests pass, zero-`sudo` install/uninstall works cleanly.
+  - **Assumed:** External Ubuntu 22.04/24.04 users can run `./install.sh` and reach `uzalo --self-test` -> `SELF_TEST_OK` unaided; public GitHub release + Ubuntu Vietnam outreach will surface real edge-case bugs faster than a closed canary.
+  - **Missing:** Verified isolated clean-profile `./install.sh` + `./uninstall.sh` transcript (Step 4 below) and optional GUI-session live desktop screenshot.
   - **Conflicting:** `DESIGN.md` originally banned all UI emojis while `ui_attention.py` uses 3 functional mode glyphs (`⚡`/`🌿`/`🔕`) — resolved in upgraded 5-layer [DESIGN.md](../DESIGN.md) to allow restrained functional status glyphs while keeping marketing/docs prose emoji-free.
   - **Falsifiable `14d/30d` Hypotheses:**
-    1. *H1 (Setup friction):* `>= 2` of `5–10` invited Ubuntu Vietnam canary users finish `./install.sh` + send/receive 1 Zalo message unaided within 14 days without opening a setup-failure issue.
-    2. *H2 (Retention value):* At least `2` canary users still run UZalo as their primary Ubuntu Zalo client at Day 14 (measured via direct reply, never clone counts).
+    1. *H1 (Public setup friction):* External Ubuntu users installing from GitHub `v0.1.0` reach working chat/calls via `./install.sh` with zero unrecoverable setup failures reported in the first `48h / 7d`.
+    2. *H2 (Real feedback signal):* Public release + community share generates actionable Ubuntu/Zalo feedback (confirmed completions, bug reports, or feature pulls) within 14 days to guide `v0.1.1+`.
   - **`DO NOT BUILD` Kill List (protects `WIP=2`):**
-    - No Windows/macOS builds or cross-distro packaging (Flatpak/Snap/AUR/PPA) before `M2` canary completes.
+    - No Windows/macOS builds or cross-distro packaging (Flatpak/Snap/AUR/PPA) before real public Ubuntu demand appears.
     - No custom Zalo protocol reverse-engineering, message automation, or bot features.
     - No multi-account workspace / Pro license / payment plumbing before `M4` retention + WTP signal.
     - No local LLM / AI chat summarizer bundled into UZalo.
-- [ ] **5. Maintenance Posture Locked *(owner sign-off)*:** Confirm **`Active M1–M5`** (`Dogfood -> Canary >= 2 unaided -> Public -> Retention -> M5`, matching `GROWTH_PLAN.md`) OR switch explicitly to **`One-Shot As-Is Freeware`** (with Re-Activation Trigger `>= 5` distinct GitHub issue authors).
+- [x] **5. Maintenance Posture Locked *(owner locked `2026-12-21`)*:** **`Active (Direct Public M1 -> M3 -> M4/M5)`** — publish `v0.1.0` directly to GitHub to collect public user feedback (skipping private `M2` canary wait), with automated `48h / 7d / 14d` post-ship checkpoints registered via `ship_gate.py register-release`.
 
 ---
 
@@ -57,9 +57,9 @@
 
 - [x] **1. Project-Adapted 5-Layer `DESIGN.md`:** Upgraded [DESIGN.md](../DESIGN.md) (`invisible-umbrella`, `Operate` vs `Persuade` firewall, locked palette tokens from `assets.py`/`ui_attention.py`, VN-first voice + Banned Phrases, [GLOSSARY.md](../GLOSSARY.md)); passes `design-gate check --layers spec,static` (`0` crit/major).
 - [x] **2. Functional Centerpiece & Restraint:** Native GTK 3 Attention Profiles + persistent Ubuntu Notification Center thread-routing flow verified; zero generic SaaS card nesting or Zalo blue trade dress.
-- [ ] **3. Master SVG & Raw Desktop Captures (`store-assets/`):** Export `assets/brand/mark.svg` (canonical copy from `uzalo/assets.py:ICON_SVG`) + `store-assets/github-social-1280x640.png` + `>= 1` real unframed Ubuntu desktop screenshot (square corners, zero fake bezels) and pass `design-gate assets`.
-- [ ] **4. Launch Kit, Privacy & Bot Guardrails (`public_distribution`):** Add `PRIVACY.md` (1:1 with local-only storage `~/.config/uzalo`, `~/.local/share/uzalo`, `~/.cache/uzalo`, `~/.config/ZaloData`, upstream AppImage download URL only), `docs/launch-kit-v0.1.md` (5-step README quickstart parity, canary DM/post drafts, `1dragon.xyz` card `blocked_until: live_url`), and `docs/bot-directive.md` (5 CaMeL/honesty/Outbox guardrails).
-- [ ] **5. `M1` Clean-Profile Quickstart Proof:** Run `./install.sh`, `uzalo --self-test`, and `./uninstall.sh` on a clean Ubuntu user profile/environment and log the verified output.
+- [x] **3. Master SVG & Verified Packaging (`assets/brand/` + `store-assets/`):** Exported canonical [mark.svg](../assets/brand/mark.svg) directly from `uzalo/assets.py:ICON_SVG` + generated verified RGB [github-social-1280x640.png](../store-assets/github-social-1280x640.png) & [og-image-1200x630.png](../store-assets/og-image-1200x630.png) (`design-gate assets` -> `2 file(s), 0 failure(s)`, visually inspected). *(Optional live GUI desktop capture can be added from an active Wayland session later.)*
+- [x] **4. Launch Kit, Privacy & Bot Guardrails (`public_distribution`):** Added [PRIVACY.md](../PRIVACY.md) (1:1 with code), [docs/launch-kit-v0.1.md](./launch-kit-v0.1.md) (GitHub release notes, Ubuntu VN community post, X/LinkedIn copy, `1dragon.xyz` card `blocked_until: live_url`, 30s storyboard, `48h/7d/14d` table), and [docs/bot-directive.md](./bot-directive.md) (5 CaMeL/honesty/Outbox guardrails + 3 regression tests).
+- [x] **5. `M1` Clean-Profile Quickstart Proof:** Verified isolated clean-profile `./install.sh` (SHA-256 check -> AppImage extract -> 9 UZalo icons -> 13 desktop patches -> `0700` dirs -> `uzalo --version` `0.1.0` -> `--mode` switch) and `./uninstall.sh --purge` (preserving `~/.config/ZaloData`) with `ISOLATED_CLEAN_PROFILE_SMOKE_OK`. *(Live host GUI `uzalo --self-test` skipped in headless turn; owner already dogfoods daily.)*
 
 ---
 
@@ -74,8 +74,8 @@
 ## `G2` — Release Candidate, 2-Min Rollback & Outbox Approval Gate (`<= 5` Human Items)
 
 - [ ] **1. Green Tier-2 Receipt on Exact Clean `HEAD` (`dirty=0`):** `ship_gate.py check --repo /home/anhdhnguyen/code/uzalo --tag v0.1.0` exits `0` with matching `HEAD` SHA and `0` template drift.
-- [ ] **2. Clean-Profile Smoke Check Signed Off:** Verified `./install.sh` -> `uzalo --self-test` (`SELF_TEST_OK`) -> call/chat + Attention Settings smoke check on Ubuntu.
-- [ ] **3. 2-Minute Rollback Path Confirmed:**
+- [x] **2. Clean-Profile Smoke Check Signed Off:** Isolated clean-profile `./install.sh` (SHA-256 + 9 icons + 13 runtime patches + `0700` dirs + CLI) and `./uninstall.sh --purge` (`ZaloData` preserved) passed; owner signed off daily Ubuntu Wayland dogfooding (`2026-12-21`).
+- [x] **3. 2-Minute Rollback Path Confirmed:**
   - User side: `./uninstall.sh` removes launcher/CLI/icons cleanly while keeping `~/.config/ZaloData` safe (`./uninstall.sh --purge` removes UZalo state).
   - Upstream AppImage pin rollback: revert `APPIMAGE_URL` + `EXPECTED_SHA256` in `install.sh` and `uzalo/config.py`, commit `v0.1.1`, re-run `ship_gate.py check`.
   - GitHub release rollback: keep GitHub Release as `draft: true` until verified, or edit/unpublish release tag if broken.

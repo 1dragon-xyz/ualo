@@ -71,7 +71,8 @@ uzalo --quit          # Thoát sạch ứng dụng và scope đang chạy nền
 * **Kiểm tra log cuộc gọi (khi debug audio/mạng):** xem `~/.config/ZaloData/call.log`.
 * **Lưu ý khi gọi Video:** cần máy có thiết bị camera V4L2/PipeWire (`/dev/video*`); nếu máy bàn không gắn webcam thì gọi thoại 2 chiều vẫn hoạt động bình thường.
 
-## Giấy phép & Miễn trừ trách nhiệm
+## Giấy phép, Quyền riêng tư & Miễn trừ trách nhiệm
 * Mã nguồn shell, installer, bộ vá và icon của **UZalo** trong repository này được phát hành theo giấy phép **MIT** (xem [LICENSE](./LICENSE)).
+* **Quyền riêng tư:** Không telemetry, không thu thập dữ liệu, lưu cấu hình cục bộ quyền `0700`/`0600` (xem [PRIVACY.md](./PRIVACY.md)).
 * Engine Desktop (`Zalo.AppImage`) không đóng gói trong repository này mà được tải trực tiếp tại bước `./install.sh` kèm xác thực **SHA-256** từ dự án mã nguồn mở [`VN-Linux-Family/zalo-for-linux`](https://github.com/VN-Linux-Family/zalo-for-linux) (giấy phép **BSD 3-Clause**).
 * **Miễn trừ:** **UZalo** là dự án độc lập không chính thức và không liên kết với, không được xác nhận bởi, hay tài trợ bởi Zalo hoặc Tập đoàn VNG. Mọi thương hiệu thuộc về chủ sở hữu tương ứng.
