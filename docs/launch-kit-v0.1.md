@@ -1,24 +1,57 @@
-# UZalo `v0.1.0` — Public Release, Brand & Growth Kit
+# UZalo `v0.1.0` — Public Launch & Wave-B Growth Packet (Playbook `v3.1`)
 
-> **Posture:** **Active Public Release (`M1 -> Direct Public M3`)** — dogfooded daily on Ubuntu Wayland; publishing `v0.1.0` directly to GitHub to gather real Ubuntu user feedback (`48h / 7d / 14d` checkpoints).
-> **Quarantine Rule:** Every external action below (GitHub repo creation/push/release, `1dragon.xyz` card sync, or community/social share) MUST stage separately via `/home/anhdhnguyen/code/onedragon/os/guardrails.py stage` and wait for explicit owner approval.
+> **Posture & Launch Tier:** **Active (`M1 -> Direct Public M3 -> M4/M5`)** · **`Public Launch`** — dogfooded daily on Ubuntu Wayland; publishing `v0.1.0` directly to GitHub with pre-loaded **Wave-B** rendered media, hub card spec, and channel distribution runbook ready to fire at `T-0`.
+> **Quarantine Rule:** Wave A (GitHub repo/push/release) and Wave B (`1dragon.xyz` card sync, Ubuntu VN community share, X/LinkedIn posts) MUST stage separately via `/home/anhdhnguyen/code/onedragon/os/guardrails.py stage` and execute ONLY after explicit owner approval.
 
 ---
 
-## 1. Canonical Release Brief (Single Source for All Surfaces)
+## 1. Canonical Release Brief & Baseline Counts
 
 - **Product & Version:** `UZalo` (*Zalo cho Ubuntu*) · `v0.1.0` · MIT License.
 - **Target Users:** Vietnamese developers, PMs, and knowledge workers using Ubuntu (Wayland/X11) daily who need reliable Zalo voice/video calling and calm chat without booting a 4–8 GB Windows VM.
 - **Lived Friction Solved:** Running Zalo on Ubuntu usually forces an ugly trade-off — a heavy Windows VM (`4–8 GB` RAM), fragile Wine audio/mic setups, browser tabs that block voice/video calls, risky unofficial API libraries (`zca-js`), or raw AppImages that spawn blank black `znotification` boxes on Wayland, lose tray icons after GNOME screen lock, and drop outgoing `zcall` setups at 15 seconds.
 - **First Observable Value:** Run `./install.sh` (zero `sudo`, SHA-256 verified) -> launch `uzalo` for native PipeWire/Opus calling + Wayland `zcap` + `fcitx5` Vietnamese typing, or `uzalo --web` for lightweight chat, and switch Attention Profiles (`active` / `calm` / `deep_focus`) from the tray or `uzalo --settings`.
 - **Honest Limits:** Built for Ubuntu (Wayland/X11); unofficial MIT wrapper around official Zalo Web (`chat.zalo.me`) and the SHA-256-verified `VN-Linux-Family/zalo-for-linux` (`BSD 3-Clause`) Desktop AppImage; video calls require a V4L2/PipeWire webcam (`/dev/video*`).
-- **Single Feedback Channel:** `https://github.com/1dragon-xyz/uzalo/issues`
+- **Verified Feedback & Capture CTA:** `https://github.com/1dragon-xyz/uzalo/issues` (single feedback/bug/feature intake channel for `v0.1.0`; zero paywall/login friction).
+- **Pre-Launch Baseline (`2026-12-21`):** `observed`: `1` owner daily dogfood · external Reach `0` · external Attempts `0` · external Confirmed Completions `0` · GitHub Stars/Issues `0`.
 
 ---
 
-## 2. Ready-to-Stage Copy (Lived-Friction, Natural VN & EN)
+## 2. Rendered Launch Media Manifest (`G1` Item 5 / Wave B)
 
-### A. GitHub `v0.1.0` Release Notes
+All launch media rendered locally (`$0` cloud SaaS, zero `ffmpeg zoompan` static-PNG slideshows; all social PNGs verified via `design-gate assets` -> `4/4 PASS, 0 FAIL, 0 SKIP`):
+
+| Asset | Path | Spec & Role |
+| :--- | :--- | :--- |
+| **Master Vector Mark** | [assets/brand/mark.svg](../assets/brand/mark.svg) | Single-source `64×64` squircle SVG (`#F46B2A -> #E95420 -> #77216F`) |
+| **24s Kinetic Demo Video** | [assets/demo/uzalo-v0.1.0-demo.mp4](../assets/demo/uzalo-v0.1.0-demo.mp4) | `1280×720`, `30 fps`, H.264 `yuv420p` (`+faststart`), 6 uneven beats (`3.0s / 4.5s / 3.5s / 4.5s / 4.0s / 4.5s`), Chrome CDP interactive UI motion + burned-in VN captions |
+| **Lightweight Demo GIF** | [assets/demo/uzalo-v0.1.0-demo.gif](../assets/demo/uzalo-v0.1.0-demo.gif) | `720px` wide, `12 fps` palette-optimized GIF for GitHub Release / README / forums |
+| **WCAG 1.2 Captions** | [assets/demo/uzalo-v0.1.0-demo.vtt](../assets/demo/uzalo-v0.1.0-demo.vtt) | Time-synced WebVTT caption sidecar matching all 6 beats |
+| **GitHub Social Card** | [store-assets/github-social-1280x640.png](../store-assets/github-social-1280x640.png) | `1280×640` flat RGB (`github-social` profile) |
+| **Open Graph Card** | [store-assets/og-image-1200x630.png](../store-assets/og-image-1200x630.png) | `1200×630` flat RGB (`og-image` profile — also source for `1dragon.xyz` preview) |
+| **X / Twitter Card** | [store-assets/x-card-1200x628.png](../store-assets/x-card-1200x628.png) | `1200×628` flat RGB (`x-card` profile) |
+| **LinkedIn Card** | [store-assets/linkedin-card-1200x627.png](../store-assets/linkedin-card-1200x627.png) | `1200×627` flat RGB (`linkedin-card` profile) |
+
+*Disclosure note:* `uzalo-v0.1.0-demo.mp4` / `.gif` is an interactive HTML/CSS/Chrome-CDP kinetic UI demonstration matching real UZalo CLI/GTK/Notification flows (per `VIDEO_PROMO_PLAYBOOK.md` promo stagecraft rules); a live GUI desktop screen recording can replace or supplement it once captured in an active Wayland session.
+
+---
+
+## 3. Named Channel Distribution Runbook (`T-0` / `T+48h` — Wave B)
+
+| Window | Channel | Target Audience | Media Attached | Copy Ref | Gate / Owner Action |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`T-0` (Wave A)** | GitHub `1dragon-xyz/uzalo` + Release `v0.1.0` | Ubuntu/Linux devs searching GitHub (`ubuntu`, `zalo`, `wayland`, `linux`, `pipewire`, `gtk3`) | `github-social-1280x640.png` + `uzalo-v0.1.0-demo.gif` | §4A | Outbox `uzalo-v0.1.0-github` |
+| **`T-0` (Wave B-1)** | `1dragon.xyz` Hub (`#05` portfolio card) | Studio visitors & GitHub profile traffic | `og-image-1200x630.png` -> `/previews/uzalo.png` | §4E | `blocked_until: live_url` -> stage `1dragon-website-uzalo-card` |
+| **`T-0` (Wave B-2)** | Ubuntu / Linux Vietnam communities (Facebook Ubuntu VN / Linux VN, Reddit `r/vozforums` / `r/linux`) | Vietnamese daily Ubuntu users stuck on Windows VM / browser Zalo | `uzalo-v0.1.0-demo.mp4` (or `.gif`) + GitHub link | §4B | Owner manual post after `live_url` (or Outbox approval) |
+| **`T+4h` (Wave B-3)** | X (`@1dragon_xyz`) | Indie hackers / Linux desktop users | `uzalo-v0.1.0-demo.mp4` + `x-card-1200x628.png` (link in reply) | §4C | Stage / approve after `live_url` |
+| **`T+24h` (Wave B-4)** | LinkedIn (`/in/anhdhnguyen`) | Vietnamese engineering & PM peers | `linkedin-card-1200x627.png` (or `.mp4`) | §4D | Stage / approve after `live_url` |
+| **`T+48h`** | GitHub Issues triage + first blocker patch (`v0.1.1` if needed) | Early adopters reporting Ubuntu 22.04/24.04/X11 quirks | `uzalo --self-test` output | [bot-directive.md](./bot-directive.md) | Automated `48h` wakeup via `ship_gate.py register-release` |
+
+---
+
+## 4. Ready-to-Stage Copy (Lived-Friction, Natural VN & EN)
+
+### A. GitHub `v0.1.0` Release Notes (Wave A)
 ```markdown
 ## UZalo v0.1.0 — Zalo cho Ubuntu (Desktop Gọi Điện + Web Siêu Nhẹ + Attention Profiles)
 
@@ -49,7 +82,7 @@ Bản phát hành công khai đầu tiên sau quá trình dùng hằng ngày (do
 - Mọi lỗi trên máy Ubuntu của bạn hoặc đề xuất cải tiến xin gửi tại [GitHub Issues](https://github.com/1dragon-xyz/uzalo/issues).
 ```
 
-### B. Cộng đồng Ubuntu / Linux Việt Nam (Facebook / Reddit / Forum — Natural VN)
+### B. Cộng đồng Ubuntu / Linux Việt Nam (Wave B-2 — Natural VN)
 ```text
 Mình dùng Ubuntu Wayland làm việc hằng ngày nhưng vẫn phải dùng Zalo gọi điện và nhắn tin với khách/gia đình. Chạy máy ảo Windows thì tốn 4–8 GB RAM, mở trình duyệt thì không gọi được, còn chạy AppImage thô thì dính hộp đen thông báo trên Wayland, khóa màn hình xong mất tray icon và hay tự ngắt cuộc gọi đi sau 15 giây.
 
@@ -62,7 +95,7 @@ Mình gom toàn bộ mấy bản vá dùng hằng ngày thành UZalo v0.1.0 (mã
 Bản này mình mới mở public để nhận góp ý thực tế trên các bản Ubuntu khác nhau. Anh em dùng Ubuntu test thử có lỗi gì cứ mở Issue giúp mình tại: https://github.com/1dragon-xyz/uzalo
 ```
 
-### C. X Post (`243` chars — `<= 280` verified; link goes in reply!)
+### C. X Post (`243` chars — `<= 280` verified; link in reply — Wave B-3)
 ```text
 Using Zalo on Ubuntu Wayland meant choosing between a 6GB Windows VM, broken Wine audio, or browser tabs with no calls.
 
@@ -70,7 +103,7 @@ Open-sourced UZalo v0.1.0 (MIT, zero sudo): PipeWire calling, lightweight Web mo
 ```
 *Reply (`1` link):* `Open-source MIT repo + install guide (Ubuntu Wayland/X11, feedback welcome in Issues): https://github.com/1dragon-xyz/uzalo`
 
-### D. LinkedIn Release Note (`172` char hook fold; zero engagement bait)
+### D. LinkedIn Release Note (`172` char hook fold — Wave B-4)
 ```text
 Daily-driving Ubuntu Wayland while working in Vietnam means solving Zalo without burning 6 GB of RAM on a Windows VM or losing voice calls in a browser tab.
 
@@ -85,33 +118,56 @@ Releasing publicly now to gather real-world feedback across Ubuntu setups.
 Repo & quickstart: https://github.com/1dragon-xyz/uzalo
 ```
 
-### E. `1dragon.xyz` Portfolio Card Sync (`blocked_until: live_url`)
-- Wait until `https://github.com/1dragon-xyz/uzalo` is live, then stage a separate `1dragon-website-uzalo-card` Outbox update linking the live GitHub URL with honest subtitle: *"Ubuntu-native dual-mode Zalo client with PipeWire calling, Wayland fixes, and Attention Profiles (MIT)."*
+### E. Ready-to-Ship `1dragon.xyz` Hub Card Spec (`blocked_until: live_url` — Wave B-1)
+Target file: `/home/anhdhnguyen/code/1dragon-website/src/lib/portfolio-data.ts` (plus copy `store-assets/og-image-1200x630.png` -> `public/previews/uzalo.png`, bump `ARTIFACT_TABS` `all` `04->05` & `systems` `01->02`):
+
+```ts
+  {
+    id: "#05",
+    slug: "uzalo",
+    category: "systems",
+    protocol: "ubuntu://desktop",
+    title: "UZalo (Zalo for Ubuntu)",
+    status: "OSS // UBUNTU",
+    statusTone: "amber",
+    imageSrc: "/previews/uzalo.png",
+    imageAlt: "UZalo dual-mode Ubuntu desktop client for Zalo with Attention Profiles and CLI self-test",
+    description:
+      "Unofficial Ubuntu-native dual-mode client for Zalo combining PipeWire voice/video calling, lightweight WebKit2GTK chat, Wayland/GNOME stability patches, and Attention Profiles without sudo.",
+    specs: [
+      { label: "STACK", value: "Python // GTK 3 // Bash" },
+      { label: "SURFACE", value: "Ubuntu Wayland & X11" },
+      { label: "PRIVACY", value: "SHA-256 // Zero Telemetry" },
+    ],
+    architecture: [
+      "Dual-mode launcher pairs SHA-256-verified native PipeWire/Opus calling with an ephemeral WebKit2GTK 4.1 Web Lite mode.",
+      "Idempotent desktop patches suppress phantom Wayland znotification windows, recover tray icons after GNOME unlock, and extend zcall outgoing setup to 45s.",
+      "Attention Profiles (active, calm, deep_focus, snooze) route silenced messages into persistent click-to-thread Ubuntu Notifications with VIP and repeat-call breakthrough.",
+    ],
+    links: [
+      {
+        label: "GITHUB SOURCE ->",
+        href: "https://github.com/1dragon-xyz/uzalo",
+        primary: true,
+      },
+      {
+        label: "REPORT ISSUE ->",
+        href: "https://github.com/1dragon-xyz/uzalo/issues",
+      },
+    ],
+  },
+```
 
 ---
 
-## 3. 30s Editorial Demo Video Storyboard (Optional Follow-Up on Live GUI)
-
-Capture over real Ubuntu Wayland desktop (`16:9`, `-14 LUFS`, WCAG 1.2 captions, zero mockup bezels):
-
-| # | Beat | Scale / Framing | Move | Cut | Length | VO / Caption (`<= 10` words) |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **Macro Hook** | Terminal showing `6.2 GB` Windows VM vs `420 MB` UZalo | Tight zoom | — | `3.0s` | Dùng Zalo trên Ubuntu không cần bật máy ảo nặng. |
-| 2 | **Wide Context** | Terminal running `./install.sh` -> SHA-256 OK -> `uzalo` launches | Clean scroll | Hard cut (`0s`) | `4.5s` | Cài một lệnh không cần sudo, xác thực SHA-256 sẵn. |
-| 3 | **Close Proof** | GTK `uzalo --settings` switching `calm` -> `deep_focus` + VIP rule | Click toggle | Hard cut (`0s`) | `3.5s` | Chọn chế độ Tập trung sâu, chỉ ưu tiên VIP. |
-| 4 | **Wide Proof** | Ubuntu Notification Center card -> click jumps directly into thread | Live click | Hard cut (`0s`) | `5.0s` | Gom thông báo gọn, bấm là mở đúng hội thoại. |
-| 5 | **Close Payoff** | Quick switch `uzalo --web` + native calling status ready | Instant toggle | Hard cut (`0s`) | `4.5s` | Vừa gọi điện native vừa có chế độ Web nhẹ. |
-| 6 | **Closing CTA** | UZalo squircle mark + `github.com/1dragon-xyz/uzalo` (MIT) | Calm hold | Hard cut (`0s`) | `5.5s` | Mã nguồn mở MIT cho Ubuntu, tải ngay trên GitHub. |
-
----
-
-## 4. Public Feedback Growth Accounting (`48h / 7d / 14d`)
+## 5. Public Feedback Growth Accounting (`48h / 7d / 14d`)
 
 Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; stars/clones != completions):
 
 | Window | Version | Channel | Reach | Attempts | Confirmed Completions | Issues / Feedback | Decision |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Day 0 (Publish)** | `v0.1.0` | GitHub `1dragon-xyz/uzalo` | `0` | `0` | `0` | `0` | Publish via Outbox approval `uzalo-v0.1.0-github` |
+| **Day 0 (Wave A)** | `v0.1.0` | GitHub `1dragon-xyz/uzalo` | `0` | `0` | `0` | `0` | Publish via Outbox `uzalo-v0.1.0-github` |
+| **Day 0 (Wave B)** | `v0.1.0` | `1dragon.xyz` + Ubuntu VN + X + LinkedIn | `0` | `0` | `0` | `0` | Fire immediately after `live_url` confirms |
 | **48h Check** | `v0.1.0` | GitHub + Ubuntu VN share | `unknown` | `unknown` | `unknown` | `[check]` | Fix broken install/README blocker immediately |
 | **7d Check** | `v0.1.0` | GitHub Issues + replies | `unknown` | `unknown` | `unknown` | `[count]` | Triage #1 Ubuntu distro/Wayland issue into `v0.1.1` |
 | **14d Retro** | `v0.1.0` | All channels | `unknown` | `unknown` | `unknown` | `[count]` | Log confirmed completions in `GROWTH_PLAN.md` + run `/learn` ratchet |

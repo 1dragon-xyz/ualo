@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00.000 --> 00:03.000
+Dùng Zalo trên Ubuntu không cần bật máy ảo Windows nặng 6 GB.
+
+00:03.000 --> 00:07.500
+Cài một lệnh không cần sudo, xác thực SHA-256 và tự vá lỗi Wayland.
+
+00:07.500 --> 00:11.000
+Chuyển nhanh Chế độ Tập trung sâu ngay trên cửa sổ GTK 3.
+
+00:11.000 --> 00:15.500
+Gom tin gọn trong Ubuntu Notifications — bấm thẻ mở thẳng đúng hội thoại.
+
+00:15.500 --> 00:19.500
+Vừa gọi điện PipeWire native vừa có chế độ Web siêu nhẹ Ctrl+Shift+M.
+
+00:19.500 --> 00:24.000
+UZalo v0.1.0 — Mã nguồn mở MIT cho Ubuntu trên GitHub.

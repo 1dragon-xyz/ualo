@@ -71,12 +71,12 @@
 
 ## 4. Motion & Video/Demo Direction
 - **UI Motion Thesis:** Desktop-native restraint — *Operate* transitions stay `0–150ms` (GTK native button/popover feedback; zero attention-stealing window popups or focus grabs in `calm` / `deep_focus`). Respect GNOME `gtk-enable-animations=false` and `prefers-reduced-motion: reduce` with full functional parity.
-- **Video & Short-Demo Style:** `0–3s` lived-friction hook (Ubuntu developer juggling chat/calls without a 6 GB Windows VM) -> hard cuts on real Wayland desktop actions (`./install.sh` SHA-256 verify -> `uzalo` call/chat + `uzalo --settings` Attention Profile toggle -> click Ubuntu Notification card to jump to thread) -> `16:9` real desktop captures only (zero mockup bezels).
-- **Audio / VO Mood:** Calm Vietnamese spoken walkthrough or silent captioned demo (`-14 LUFS`, WCAG 1.2 captions).
+- **Rendered Launch Demo (`assets/demo/uzalo-v0.1.0-demo.mp4` + `.gif` + `.vtt`):** `24.0s` `1280×720` `30 fps` deterministic Chrome-CDP kinetic UI demo (`0` `ffmpeg zoompan` slideshow jitter) across 6 uneven beats (`3.0s` macro RAM hook -> `4.5s` zero-`sudo` `./install.sh` + `SELF_TEST_OK` -> `3.5s` causal cursor GTK `deep_focus` click -> `4.5s` Ubuntu Notification card -> thread jump -> `4.0s` Dual-Mode + `Ctrl+Shift+M` Focus Mode -> `4.5s` closing MIT CTA) with WCAG 1.2 captions.
+- **Audio / VO Mood:** Silent captioned launch demo (`uzalo-v0.1.0-demo.vtt`) or calm Vietnamese spoken walkthrough (`-14 LUFS`, WCAG 1.2 captions).
 
 ## 5. Distribution, Content & Growth Loop
 - **Readiness Stage:** `public-rc` (`M1 Dogfood complete -> Direct Public M3 v0.1.0`, active WIP slot #2 under `WIP=2`).
-- **Maintenance Posture:** `Active (Direct Public M1 -> M3 -> M4/M5)` (owner locked `2026-12-21`: daily dogfood complete; ship publicly on GitHub to gather real Ubuntu user feedback directly instead of gating on private `M2` canary).
+- **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.1` 2-Wave rollout: Wave A public GitHub release + pre-loaded Wave B `T-0` media, hub card, and community/social distribution packet).
 - **Core Story -> Native Channels:** Public GitHub MIT repository (`1dragon-xyz/uzalo`, pending `G2` Outbox approval) with 5-step zero-`sudo` install, `1dragon.xyz` project card (`blocked_until: live_url`), and focused outreach in Ubuntu/Linux Vietnam developer communities.
 - **Growth Accounting & Quarantine Wall:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` automated post-ship checks via `ship_gate.py register-release`. Stage every external push, tag, release, or community post separately through Outbox approval.
 - **Umbrella Conventions:** See `/home/anhdhnguyen/code/onedragon/design/design-system.md`.
