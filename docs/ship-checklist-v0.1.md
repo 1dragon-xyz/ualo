@@ -61,7 +61,7 @@
 - [x] **4. Deterministic Visual & Taste Sweep + 1-Pass Critic:** `design-gate check --layers spec,static` + `design-gate assets` -> `0` crit/major/fail; 1-pass visual critic tightened OG/social subtitle wrap to eliminate 1-word orphan and inspected rendered demo keyframes.
 - [x] **5. 9-Surface Launch Kit, Rendered Launch Media & Bot Guardrails (`Public Launch`):**
   - [PRIVACY.md](../PRIVACY.md) (1:1 with code), [docs/bot-directive.md](./bot-directive.md) (5 CaMeL/honesty/Outbox guardrails + 3 regression tests), and [docs/launch-kit-v0.1.md](./launch-kit-v0.1.md) (Wave-B channel matrix, ready-to-ship `1dragon.xyz` card spec, verified GitHub Issues feedback CTA, baseline counts).
-  - **Rendered Launch Media (Zero `zoompan` / Zero Zoom Shimmer):** Deterministic `30 fps` `2×`-DPR -> Lanczos benefit-driven Chrome-CDP demo [uzalo-v0.1.0-demo.mp4](../assets/demo/uzalo-v0.1.0-demo.mp4) (`25.0s`, `1280×720`, H.264 `yuv420p`) + lightweight [uzalo-v0.1.0-demo.gif](../assets/demo/uzalo-v0.1.0-demo.gif) + WCAG 1.2 captions [uzalo-v0.1.0-demo.vtt](../assets/demo/uzalo-v0.1.0-demo.vtt).
+  - **Rendered Launch Media (Graduated `G5` Pipeline — Audio-First, Zero `zoompan`):** `HyperFrames 0.10.58` + `VieNeu-TTS` (`-14.3 LUFS / -1.7 dBTP`, `Q_det = 100.0`, `6/6` Stage-2 Vision PASS) [uzalo-v0.1.0-demo.mp4](../assets/demo/uzalo-v0.1.0-demo.mp4) (`26.7s`, `1920×1080`, `30 fps`, H.264 `yuv420p` `+faststart`), vertical [uzalo-v0.1.0-demo-9x16.mp4](../assets/demo/uzalo-v0.1.0-demo-9x16.mp4) (`1080×1920`, `0` safe-zone violations), lightweight [uzalo-v0.1.0-demo.gif](../assets/demo/uzalo-v0.1.0-demo.gif), and WCAG 1.2 captions [uzalo-v0.1.0-demo.vtt](../assets/demo/uzalo-v0.1.0-demo.vtt).
 
 ---
 

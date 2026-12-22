@@ -1,19 +1,25 @@
 WEBVTT
 
-00:00.000 --> 00:03.500
-Dùng Zalo trên Ubuntu sao phải đánh đổi giữa máy ảo nặng hay mất gọi điện?
+1
+00:00:00.180 --> 00:00:03.579
+Zalo trên Ubuntu mà vẫn gánh máy ảo 6 gigabyte?
 
-00:03.500 --> 00:08.000
-UZalo gọi thoại, gọi video mượt — nhưng nhẹ hơn 10 lần máy ảo Windows.
+2
+00:00:03.879 --> 00:00:07.961
+UZalo gọi thoại, video mượt trên Ubuntu, chỉ 400 megabyte.
 
-00:08.000 --> 00:13.500
-Làm việc không bị làm phiền với 3 chế độ Tập trung — ưu tiên tin VIP & gọi gấp.
+3
+00:00:08.391 --> 00:00:11.862
+Ba chế độ Tập trung chặn ồn, chỉ lọt tin VIP.
 
-00:13.500 --> 00:18.000
-Mọi tin nhắn gom gọn vào thông báo Ubuntu — bấm 1 lần mở thẳng đúng hội thoại.
+4
+00:00:12.292 --> 00:00:15.851
+Tin gom vào thông báo Ubuntu, bấm mở đúng hội thoại.
 
-00:18.000 --> 00:21.500
-Linh hoạt 2 chế độ, chạy 100% luồng Zalo chính chủ, cài gọn không cần mật khẩu hệ thống.
+5
+00:00:16.181 --> 00:00:20.090
+Hai chế độ, luồng chính chủ, cài sạch không cần sudo.
 
-00:21.500 --> 00:25.000
-UZalo — Gọn, mượt, giữ sự tập trung trên Ubuntu. Miễn phí & Mã nguồn mở.
+6
+00:00:20.420 --> 00:00:24.811
+UZalo gọn mượt trên Ubuntu. Mã nguồn mở MIT tại GitHub.

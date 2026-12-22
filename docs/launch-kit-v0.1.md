@@ -24,15 +24,16 @@ All launch media rendered locally (`$0` cloud SaaS, zero `ffmpeg zoompan` static
 | Asset | Path | Spec & Role |
 | :--- | :--- | :--- |
 | **Master Vector Mark** | [assets/brand/mark.svg](../assets/brand/mark.svg) | Single-source `64×64` Quiet Slate squircle SVG (`#475569 -> #1E293B -> #0F172A`, `#0D9488` `U` accent) |
-| **25s Benefit-First Demo Video** | [assets/demo/uzalo-v0.1.0-demo.mp4](../assets/demo/uzalo-v0.1.0-demo.mp4) | `1280×720`, `30 fps`, H.264 `yuv420p` (`+faststart`), `2×`-DPR Lanczos (zero zoom jitter), 6 user-benefit beats vs rivals + burned-in VN captions |
-| **Lightweight Demo GIF** | [assets/demo/uzalo-v0.1.0-demo.gif](../assets/demo/uzalo-v0.1.0-demo.gif) | `720px` wide, `12 fps` palette-optimized GIF for GitHub Release / README / forums |
-| **WCAG 1.2 Captions** | [assets/demo/uzalo-v0.1.0-demo.vtt](../assets/demo/uzalo-v0.1.0-demo.vtt) | Time-synced WebVTT caption sidecar matching all 6 beats |
+| **26.7s Launch Promo (`16:9`)** | [assets/demo/uzalo-v0.1.0-demo.mp4](../assets/demo/uzalo-v0.1.0-demo.mp4) | `1920×1080`, `30 fps`, H.264 `yuv420p` (`+faststart`), `G5` `HyperFrames` + `VieNeu-TTS` (`-14.3 LUFS / -1.7 dBTP`), real `2×` GTK 3 capture, `Q_det=100`, `6/6` Vision PASS |
+| **26.7s Vertical Promo (`9:16`)** | [assets/demo/uzalo-v0.1.0-demo-9x16.mp4](../assets/demo/uzalo-v0.1.0-demo-9x16.mp4) | `1080×1920`, `30 fps`, `-14.3 LUFS`, `0` danger pixels inside `250/640/65/176px` Reels/Shorts/TikTok safe zones |
+| **Lightweight Demo GIF** | [assets/demo/uzalo-v0.1.0-demo.gif](../assets/demo/uzalo-v0.1.0-demo.gif) | `640px` wide, `10 fps` 2-pass palette-optimized GIF (`~6.2 MB`) derived from `G5` `16:9` master for GitHub Release / README / forums |
+| **WCAG 1.2 Captions** | [assets/demo/uzalo-v0.1.0-demo.vtt](../assets/demo/uzalo-v0.1.0-demo.vtt) | Audio-First time-synced Vietnamese WebVTT caption sidecar matching all 6 beats |
 | **GitHub Social Card** | [store-assets/github-social-1280x640.png](../store-assets/github-social-1280x640.png) | `1280×640` flat RGB (`github-social` profile) |
 | **Open Graph Card** | [store-assets/og-image-1200x630.png](../store-assets/og-image-1200x630.png) | `1200×630` flat RGB (`og-image` profile — also source for `1dragon.xyz` preview) |
 | **X / Twitter Card** | [store-assets/x-card-1200x628.png](../store-assets/x-card-1200x628.png) | `1200×628` flat RGB (`x-card` profile) |
 | **LinkedIn Card** | [store-assets/linkedin-card-1200x627.png](../store-assets/linkedin-card-1200x627.png) | `1200×627` flat RGB (`linkedin-card` profile) |
 
-*Disclosure note:* `uzalo-v0.1.0-demo.mp4` / `.gif` is an interactive HTML/CSS/Chrome-CDP kinetic UI demonstration matching real UZalo CLI/GTK/Notification flows (per `VIDEO_PROMO_PLAYBOOK.md` promo stagecraft rules); a live GUI desktop screen recording can replace or supplement it once captured in an active Wayland session.
+*Disclosure note (C2PA / Provenance):* Beat 1 (`0–3.66s`) uses a synthetic architectural `"6 GB VM"` visual metaphor (`Nano Banana 3` keyframe + watermark-free `Veo 3.1-Lite` `4s` I2V upscaled locally via `RelayVSR x2`); Beat 3 uses real `2×` Retina headless GTK 3 captures of `uzalo --settings` against an isolated temporary config directory (`0` personal chats); Beats 2/4/5/6 are deterministic `HyperFrames` UI demonstrations with `VieNeu-TTS` Vietnamese voiceover (`-14.3 LUFS`) and CC0 SFX/BGM.
 
 ---
 
