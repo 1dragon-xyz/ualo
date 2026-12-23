@@ -122,7 +122,7 @@ def build_bridge_js(lite_mode: bool, focus_mode: bool, dark_mode: bool) -> str:
     var NativeNotification = window.Notification;
     var WrappedNotification = function (title, options) {{
       var opts = options || {{}};
-      this.title = String(title || "UZalo");
+      this.title = String(title || "Ualo");
       this.body = opts.body ? String(opts.body) : "";
       this.tag = opts.tag ? String(opts.tag) : "";
       this.silent = !!opts.silent;

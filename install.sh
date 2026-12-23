@@ -6,16 +6,16 @@ BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
 ICON_SCALABLE_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
 ICON_128_DIR="$HOME/.local/share/icons/hicolor/128x128/apps"
-CONFIG_DIR="$HOME/.config/uzalo"
-DATA_DIR="$HOME/.local/share/uzalo"
-CACHE_DIR="$HOME/.cache/uzalo"
+CONFIG_DIR="$HOME/.config/ualo"
+DATA_DIR="$HOME/.local/share/ualo"
+CACHE_DIR="$HOME/.cache/ualo"
 TRAY_ICON_DIR="$DATA_DIR/tray-icons"
 DESKTOP_DIR="$DATA_DIR/desktop"
 
 APPIMAGE_URL="https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/Zalo-26.12.10%2BZaDark-26.3-e4dba2b-x86_64.AppImage"
 EXPECTED_SHA256="2ddbd6f1496c24ce7fef37fde6c1b2bfde5c21bcf426fdec4cb4c63f29d0c79e"
 
-# Non-destructive migration from legacy zalo-lite paths without touching running AppImage descriptors
+# Non-destructive migration from legacy uzalo / zalo-lite paths without touching running descriptors
 migrate_legacy_dir() {
   local legacy_dir="$1"
   local target_dir="$2"
@@ -26,22 +26,25 @@ migrate_legacy_dir() {
   fi
 }
 
+migrate_legacy_dir "$HOME/.config/uzalo" "$CONFIG_DIR"
+migrate_legacy_dir "$HOME/.local/share/uzalo" "$DATA_DIR"
+migrate_legacy_dir "$HOME/.cache/uzalo" "$CACHE_DIR"
 migrate_legacy_dir "$HOME/.config/zalo-lite" "$CONFIG_DIR"
 migrate_legacy_dir "$HOME/.local/share/zalo-lite" "$DATA_DIR"
 migrate_legacy_dir "$HOME/.cache/zalo-lite" "$CACHE_DIR"
 
 mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_SCALABLE_DIR" "$ICON_128_DIR" "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
 chmod 700 "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
-chmod +x "$ROOT_DIR/bin/uzalo"
+chmod +x "$ROOT_DIR/bin/ualo"
 
-# Clean legacy zalo-lite tray icons, binary, launcher, and theme icons
-rm -f "$TRAY_ICON_DIR"/zalo-lite* \
-  "$BIN_DIR/zalo-lite" \
-  "$APPS_DIR/zalo-lite.desktop" \
-  "$ICON_SCALABLE_DIR/zalo-lite.svg" \
-  "$ICON_128_DIR/zalo-lite.png"
+# Clean legacy uzalo & zalo-lite tray icons, binary, launcher, and theme icons
+rm -f "$TRAY_ICON_DIR"/zalo-lite* "$TRAY_ICON_DIR"/uzalo* \
+  "$BIN_DIR/zalo-lite" "$BIN_DIR/uzalo" \
+  "$APPS_DIR/zalo-lite.desktop" "$APPS_DIR/uzalo.desktop" \
+  "$ICON_SCALABLE_DIR/zalo-lite.svg" "$ICON_SCALABLE_DIR/uzalo.svg" \
+  "$ICON_128_DIR/zalo-lite.png" "$ICON_128_DIR/uzalo.png"
 
-# Generate SVG + PNG icons in private tray-icons folder
+# Generate optical SVG + PNG icons in private tray-icons folder
 PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import ensure_all_installed_icons; ensure_all_installed_icons()"
 
 # Download and verify call-enabled Zalo Desktop Linux AppImage (v26.12.10 + ZaDark)
@@ -57,12 +60,12 @@ else
   mv -f "$APPIMAGE_PATH.part" "$APPIMAGE_PATH"
 fi
 
-# Extract verified AppImage when stamp changes and apply UZalo brand icons & patches
+# Extract verified AppImage when stamp changes and apply Ualo Option C brand icons & patches
 APPDIR_PATH="$DESKTOP_DIR/appdir"
-STAMP_FILE="$APPDIR_PATH/.uzalo-source-sha256"
-APPDIR_STAMP="${EXPECTED_SHA256}:patch-v6"
+STAMP_FILE="$APPDIR_PATH/.ualo-source-sha256"
+APPDIR_STAMP="${EXPECTED_SHA256}:patch-v7"
 if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$APPDIR_STAMP" ]]; then
-  echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá UZalo..."
+  echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá Ualo..."
   STAGE_DIR="$DESKTOP_DIR/.extract-tmp"
   rm -rf "$STAGE_DIR"
   mkdir -p "$STAGE_DIR"
@@ -86,29 +89,30 @@ if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] 
   printf '%s\n' "$APPDIR_STAMP" > "$STAMP_FILE"
 fi
 
-PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import apply_desktop_brand_icons; updated = apply_desktop_brand_icons(); assert len(updated) >= 9, updated; print(f'Đã cập nhật {len(updated)} icon UZalo cho khay hệ thống & cửa sổ Desktop.')"
-PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.desktop_patches import apply_desktop_runtime_patches; patched = apply_desktop_runtime_patches(); print(f'Đã áp dụng {len(patched)} bản vá UZalo Desktop (thông báo, badge, gọi điện): {\", \".join(patched)}.' if patched else 'Các bản vá UZalo Desktop (thông báo, badge, gọi điện) đã sẵn sàng.')"
+PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import apply_desktop_brand_icons; updated = apply_desktop_brand_icons(); assert len(updated) >= 9, updated; print(f'Đã cập nhật {len(updated)} icon Ualo cho khay hệ thống & cửa sổ Desktop.')"
+PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.desktop_patches import apply_desktop_runtime_patches; patched = apply_desktop_runtime_patches(); print(f'Đã áp dụng {len(patched)} bản vá Ualo Desktop (thông báo, badge, gọi điện): {\", \".join(patched)}.' if patched else 'Các bản vá Ualo Desktop (thông báo, badge, gọi điện) đã sẵn sàng.')"
 
 # Install executable symlink
-ln -sfn "$ROOT_DIR/bin/uzalo" "$BIN_DIR/uzalo"
+ln -sfn "$ROOT_DIR/bin/ualo" "$BIN_DIR/ualo"
 
-# Install desktop theme icons
-cp -f "$TRAY_ICON_DIR/uzalo.svg" "$ICON_SCALABLE_DIR/uzalo.svg"
-cp -f "$TRAY_ICON_DIR/uzalo-128.png" "$ICON_128_DIR/uzalo.png"
+# Install desktop theme icons (display + symbolic monochrome + 128px raster)
+cp -f "$TRAY_ICON_DIR/ualo.svg" "$ICON_SCALABLE_DIR/ualo.svg"
+cp -f "$TRAY_ICON_DIR/ualo-symbolic.svg" "$ICON_SCALABLE_DIR/ualo-symbolic.svg"
+cp -f "$TRAY_ICON_DIR/ualo-128.png" "$ICON_128_DIR/ualo.png"
 
 # Install desktop launcher with Dock actions and zalo:// scheme support
-cat > "$APPS_DIR/uzalo.desktop" <<EOF
+cat > "$APPS_DIR/ualo.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=UZalo
+Name=Ualo
 GenericName=Ubuntu Messaging Client for Zalo
-Comment=UZalo — Ứng dụng nhắn tin & gọi điện Zalo tối ưu cho Ubuntu (Dual-Mode: Desktop Gọi Điện & Web Siêu Nhẹ)
-Exec=$BIN_DIR/uzalo %U
-Icon=uzalo
+Comment=Ualo — Ứng dụng nhắn tin & gọi điện cho Zalo tối ưu trên Ubuntu (Dual-Mode: Desktop Gọi Điện & Web Siêu Nhẹ)
+Exec=$BIN_DIR/ualo %U
+Icon=ualo
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
-Keywords=uzalo;zalo;ubuntu;chat;message;call;
+Keywords=ualo;zalo;ubuntu;chat;message;call;
 MimeType=x-scheme-handler/zalo;
 StartupNotify=true
 StartupWMClass=zalo
@@ -116,25 +120,25 @@ Actions=FocusSettings;WebLiteMode;ChromeMode;QuitApp;
 
 [Desktop Action FocusSettings]
 Name=Cài đặt Tập trung & Thông báo
-Exec=$BIN_DIR/uzalo --settings
+Exec=$BIN_DIR/ualo --settings
 
 [Desktop Action WebLiteMode]
 Name=Chế độ Web Siêu Nhẹ (Chỉ Chat)
-Exec=$BIN_DIR/uzalo --web
+Exec=$BIN_DIR/ualo --web
 
 [Desktop Action ChromeMode]
 Name=Mở bằng Chrome (Web Backup)
-Exec=$BIN_DIR/uzalo --chrome
+Exec=$BIN_DIR/ualo --chrome
 
 [Desktop Action QuitApp]
-Name=Thoát hẳn UZalo
-Exec=$BIN_DIR/uzalo --quit
+Name=Thoát hẳn Ualo
+Exec=$BIN_DIR/ualo --quit
 EOF
 
-chmod 644 "$APPS_DIR/uzalo.desktop"
+chmod 644 "$APPS_DIR/ualo.desktop"
 
 if command -v xdg-mime >/dev/null 2>&1; then
-  xdg-mime default uzalo.desktop x-scheme-handler/zalo || true
+  xdg-mime default ualo.desktop x-scheme-handler/zalo || true
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -145,4 +149,4 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
-echo "Đã cài đặt UZalo vào $BIN_DIR/uzalo và $APPS_DIR/uzalo.desktop"
+echo "Đã cài đặt Ualo vào $BIN_DIR/ualo và $APPS_DIR/ualo.desktop"

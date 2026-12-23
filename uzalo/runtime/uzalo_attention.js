@@ -325,8 +325,8 @@ function checkProcessTrayRegistered(
 
 function createAttentionController(options = {}) {
 	const homeDir = options.homeDir || os.homedir();
-	const settingsPath = options.settingsPath || path.join(homeDir, ".config", "uzalo", "settings.json");
-	const inboxPath = options.inboxPath || path.join(homeDir, ".local", "share", "uzalo", "attention-inbox.json");
+	const settingsPath = options.settingsPath || path.join(homeDir, ".config", "ualo", "settings.json");
+	const inboxPath = options.inboxPath || path.join(homeDir, ".local", "share", "ualo", "attention-inbox.json");
 	const nowFn = typeof options.nowFn === "function" ? options.nowFn : () => Date.now() / 1000;
 	const execFileFn = typeof options.execFileFn === "function" ? options.execFileFn : defaultSoundExecutor;
 	const spawnFn = typeof options.spawnFn === "function" ? options.spawnFn : spawn;
@@ -403,7 +403,7 @@ function createAttentionController(options = {}) {
 					id: entry.id,
 					kind: String(entry.kind || "message"),
 					priority: String(entry.priority || "normal"),
-					sender: String(entry.sender || "UZalo"),
+					sender: String(entry.sender || "Ualo"),
 					preview: String(entry.preview || ""),
 					count: Math.max(1, clampInt(entry.count, 1, 1, 99999)),
 					first_ts: clampInt(entry.first_ts, nowSec, 0, 2 ** 32),
@@ -437,7 +437,7 @@ function createAttentionController(options = {}) {
 				id,
 				kind,
 				priority,
-				sender: String(sender || "UZalo"),
+				sender: String(sender || "Ualo"),
 				preview: String(preview || "").slice(0, 240),
 				count: 1,
 				first_ts: nowSec,
@@ -621,7 +621,7 @@ function createAttentionController(options = {}) {
 				} catch (_) {}
 			}
 		}
-		const fallback = path.join(path.dirname(inboxPath), "tray-icons", "uzalo-128.png");
+		const fallback = path.join(path.dirname(inboxPath), "tray-icons", "ualo-128.png");
 		try {
 			if (fs.existsSync(fallback)) return fallback;
 		} catch (_) {}
@@ -632,7 +632,7 @@ function createAttentionController(options = {}) {
 		if (!NotificationRef || typeof NotificationRef.isSupported !== "function" || !NotificationRef.isSupported()) {
 			return false;
 		}
-		const notifKey = String(key || itemId || tag || title || "uzalo");
+		const notifKey = String(key || itemId || tag || title || "ualo");
 		if (activeOsNotifs.has(notifKey)) {
 			const prev = activeOsNotifs.get(notifKey);
 			// Delete before closing so prev's close listener does not dismiss itemId during replacement.
@@ -642,7 +642,7 @@ function createAttentionController(options = {}) {
 			} catch (_) {}
 		}
 		const notif = new NotificationRef({
-			title: String(title || "UZalo"),
+			title: String(title || "Ualo"),
 			body: String(body || ""),
 			icon: resolveNotificationIcon(icon),
 			silent: true,
@@ -688,7 +688,7 @@ function createAttentionController(options = {}) {
 	function evaluateMessage({ title, body = "", tag = "", silent = false } = {}) {
 		const now = nowFn();
 		const nowInt = Math.floor(now);
-		const sender = String(title || "UZalo").trim() || "UZalo";
+		const sender = String(title || "Ualo").trim() || "Ualo";
 		const snippet = String(body || "").trim();
 		const cleanTag = String(tag || "").trim();
 		const { mode, cfg } = effectiveMode(now);
@@ -932,7 +932,7 @@ function createAttentionController(options = {}) {
 			? `${decision.priority === "vip" ? "[VIP] " : ""}Missed call — ${caller}${decision.count > 1 ? ` (${decision.count}x)` : ""}`
 			: decision.displayTitle;
 		const body = locale === "en"
-			? `You missed a ${isVideo ? "video " : ""}call on UZalo · Click to open`
+			? `You missed a ${isVideo ? "video " : ""}call on Ualo · Click to open`
 			: `${decision.displayBody} · Nhấn để mở`;
 		const handledInMain = showOsNotification({
 			key: decision.itemId,
@@ -976,10 +976,10 @@ function createAttentionController(options = {}) {
 		if (missedCount) parts.push(`${missedCount} cuộc gọi nhỡ`);
 		if (vipCount) parts.push(`${vipCount} VIP/Khẩn`);
 		let body = parts.join(" · ");
-		if (topNames) body += ` (${topNames}). Nhấn để mở UZalo.`;
+		if (topNames) body += ` (${topNames}). Nhấn để mở Ualo.`;
 		return {
 			slot,
-			title: `UZalo — Tóm tắt giờ nghỉ (${hhmm})`,
+			title: `Ualo — Tóm tắt giờ nghỉ (${hhmm})`,
 			body,
 			pendingCount: pending.length,
 			vipCount,
@@ -1013,9 +1013,9 @@ function createAttentionController(options = {}) {
 	}
 
 	function resolveUzaloBin() {
-		const candidate = path.join(homeDir, ".local", "bin", "uzalo");
+		const candidate = path.join(homeDir, ".local", "bin", "ualo");
 		if (fs.existsSync(candidate)) return candidate;
-		return "uzalo";
+		return "ualo";
 	}
 
 	function spawnUzaloUi(flag) {
@@ -1148,7 +1148,7 @@ function createAttentionController(options = {}) {
       if (bridge && typeof bridge.evaluateV1Notification === "function") {
         try {
           decision = bridge.evaluateV1Notification({
-            title: String(title || "UZalo"),
+            title: String(title || "Ualo"),
             body: opts.body ? String(opts.body) : "",
             tag: opts.tag ? String(opts.tag) : "",
             icon: typeof opts.icon === "string" ? opts.icon : "",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launcher script for UZalo."""
+"""Launcher script for Ualo."""
 
 import sys
 from pathlib import Path

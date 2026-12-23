@@ -165,7 +165,7 @@ def _publish_unity_badge(count: int, *, wait: bool = False) -> None:
 
 
 def _resolve_desktop_launch() -> tuple[Path, dict[str, str]] | None:
-    """Resolve the extracted UZalo-branded AppDir launcher or fallback AppImage."""
+    """Resolve the extracted Ualo-branded AppDir launcher or fallback AppImage."""
     desktop_env = {
         "ZALO_DESKTOP_FILE": f"{PRG_NAME}.desktop",
         "CHROME_DESKTOP": f"{PRG_NAME}.desktop",
@@ -185,11 +185,11 @@ def _launch_desktop_mode(
     detach: bool = False,
     extra_args: list[str] | None = None,
 ) -> int:
-    """Launch the call-enabled UZalo Desktop Linux engine."""
+    """Launch the call-enabled Ualo Desktop Linux engine."""
     resolved = _resolve_desktop_launch()
     if resolved is None:
         print(
-            "Không tìm thấy bộ gọi điện UZalo Desktop. Hãy chạy ./install.sh trong thư mục uzalo để tải về.",
+            "Không tìm thấy bộ gọi điện Ualo Desktop. Hãy chạy ./install.sh trong thư mục mã nguồn để tải về.",
             file=sys.stderr,
         )
         return 1
@@ -249,14 +249,14 @@ def _launch_chrome_mode(detach: bool = False) -> int:
 
 
 def _quit_running_instance() -> int:
-    """Ask running UZalo Web (D-Bus) and Desktop AppImage instances to quit cleanly."""
+    """Ask running Ualo Web (D-Bus) and Desktop AppImage instances to quit cleanly."""
     try:
         import gi
 
         gi.require_version("Gio", "2.0")
         from gi.repository import Gio
 
-        for app_id in (APP_ID, "com.zalolite.App"):
+        for app_id in (APP_ID, "com.uzalo.App", "com.zalolite.App"):
             app = Gio.Application(
                 application_id=app_id, flags=Gio.ApplicationFlags.FLAGS_NONE
             )
@@ -293,6 +293,7 @@ def _quit_running_instance() -> int:
                 systemctl,
                 "--user",
                 "stop",
+                "ualo-gui.service",
                 "uzalo-gui.service",
                 "zalo-lite-gui.service",
             ],
@@ -308,6 +309,7 @@ def _quit_running_instance() -> int:
                 "--type=scope",
                 "--plain",
                 "--no-legend",
+                "app-ualo-*.scope",
                 "app-uzalo-*.scope",
                 "app-zalo-*.scope",
             ],
@@ -457,7 +459,7 @@ def _run_self_test() -> int:
 
 
 def _build_and_run_app(start_minimized: bool = False) -> int:
-    """Import GTK/WebKit stack and run the single-instance UZaloApp."""
+    """Import GTK/WebKit stack and run the single-instance UaloApp."""
     _configure_env_before_webkit(self_test=False)
 
     import gi
@@ -482,7 +484,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
     from uzalo.attention import AttentionEngine, InboxStore, next_checkin_epoch
     from uzalo.injected import LITE_CSS, build_bridge_js
 
-    class UZaloApp(Gtk.Application):
+    class UaloApp(Gtk.Application):
         """Native single-instance GTK 3 + WebKit2GTK 4.1 shell for Zalo Web."""
 
         def __init__(self, minimized: bool = False) -> None:
@@ -592,7 +594,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
             call_btn = Gtk.Button(label="📞 Gọi điện")
             call_btn.set_tooltip_text(
-                "Chuyển sang chế độ UZalo Desktop để Gọi Thoại / Gọi Video"
+                "Chuyển sang chế độ Ualo Desktop để Gọi Thoại / Gọi Video"
             )
             call_btn.connect("clicked", lambda *_: self._switch_to_desktop_call_mode())
             self.header.pack_start(call_btn)
@@ -627,7 +629,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             reload_btn = Gtk.Button.new_from_icon_name(
                 "view-refresh-symbolic", Gtk.IconSize.BUTTON
             )
-            reload_btn.set_tooltip_text("Tải lại UZalo (Ctrl+R)")
+            reload_btn.set_tooltip_text("Tải lại Ualo (Ctrl+R)")
             reload_btn.connect("clicked", lambda *_: self.webview.reload())
             self.header.pack_end(reload_btn)
 
@@ -717,7 +719,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
             menu = Gtk.Menu()
 
-            toggle_item = Gtk.MenuItem(label="Hiện / Ẩn UZalo")
+            toggle_item = Gtk.MenuItem(label="Hiện / Ẩn Ualo")
             toggle_item.connect("activate", lambda *_: self.toggle_window())
             menu.append(toggle_item)
 
@@ -959,8 +961,8 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 if not self._tray_hint_shown:
                     self._tray_hint_shown = True
                     self._send_notification(
-                        "UZalo đang chạy dưới khay hệ thống",
-                        "Nhấp icon UZalo ở thanh trạng thái để mở lại (Ctrl+Q để thoát hẳn).",
+                        "Ualo đang chạy dưới khay hệ thống",
+                        "Nhấp icon Ualo ở thanh trạng thái để mở lại (Ctrl+Q để thoát hẳn).",
                     )
                 return True
             self.quit_app()
@@ -1033,7 +1035,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 activate_cb = on_activate if callable(on_activate) else self.show_window
                 notif.add_action(
                     "default",
-                    "Mở UZalo",
+                    "Mở Ualo",
                     lambda _n, _a, _u=None: GLib.idle_add(lambda: (activate_cb(), False)[1]),
                     None,
                 )
@@ -1085,7 +1087,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             if _resolve_desktop_launch() is not None:
                 _launch_desktop_mode(detach=True, extra_args=extra_args)
                 self._send_notification(
-                    APP_NAME, "Đang mở UZalo (Chế độ Gọi Điện & Video)..."
+                    APP_NAME, "Đang mở Ualo (Chế độ Gọi Điện & Video)..."
                 )
             else:
                 dialog = Gtk.MessageDialog(
@@ -1093,7 +1095,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     flags=Gtk.DialogFlags.MODAL,
                     message_type=Gtk.MessageType.INFO,
                     buttons=Gtk.ButtonsType.OK,
-                    text="Chưa cài đặt bộ gọi điện UZalo Desktop. Hãy chạy ./install.sh trong thư mục uzalo.",
+                    text="Chưa cài đặt bộ gọi điện Ualo Desktop. Hãy chạy ./install.sh trong thư mục mã nguồn.",
                 )
                 dialog.run()
                 dialog.destroy()
@@ -1108,7 +1110,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     flags=Gtk.DialogFlags.MODAL,
                     message_type=Gtk.MessageType.QUESTION,
                     buttons=Gtk.ButtonsType.YES_NO,
-                    text="Zalo Web bị VNG khóa tính năng gọi điện. Bạn có muốn mở ngay bản UZalo Desktop (hỗ trợ Gọi Thoại, Gọi Video & Gọi lại) không?",
+                    text="Zalo Web bị VNG khóa tính năng gọi điện. Bạn có muốn mở ngay bản Ualo Desktop (hỗ trợ Gọi Thoại, Gọi Video & Gọi lại) không?",
                 )
                 response = dialog.run()
                 dialog.destroy()
@@ -1245,7 +1247,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     flags=Gtk.DialogFlags.MODAL,
                     message_type=Gtk.MessageType.QUESTION,
                     buttons=Gtk.ButtonsType.YES_NO,
-                    text="Cho phép UZalo sử dụng Micro / Camera cho cuộc gọi?",
+                    text="Cho phép Ualo sử dụng Micro / Camera cho cuộc gọi?",
                 )
                 response = dialog.run()
                 dialog.destroy()
@@ -1259,7 +1261,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
         def _on_download_started(
             self, _ctx: WebKit2.WebContext, download: WebKit2.Download
         ) -> None:
-            state: dict[str, str] = {"filename": "uzalo-download"}
+            state: dict[str, str] = {"filename": "ualo-download"}
 
             def _decide_dest(_dl: WebKit2.Download, suggested: str) -> bool:
                 dest = resolve_unique_download_path(get_downloads_dir(), suggested)
@@ -1269,7 +1271,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
             def _finished(_dl: WebKit2.Download) -> None:
                 self._send_notification(
-                    "UZalo — Đã tải xuống", state["filename"]
+                    "Ualo — Đã tải xuống", state["filename"]
                 )
 
             def _failed(_dl: WebKit2.Download, error: GLib.Error) -> None:
@@ -1383,7 +1385,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
     GLib.set_prgname(PRG_NAME)
     GLib.set_application_name(APP_NAME)
-    app = UZaloApp(minimized=start_minimized)
+    app = UaloApp(minimized=start_minimized)
     return app.run([])
 
 
@@ -1392,10 +1394,10 @@ def _spawn_attention_ui(tab: str = "settings") -> None:
     clean_env = os.environ.copy()
     for var in ("LD_LIBRARY_PATH", "GSETTINGS_SCHEMA_DIR", "APPDIR", "APPIMAGE"):
         clean_env.pop(var, None)
-    uzalo_bin = Path.home() / ".local" / "bin" / "uzalo"
+    ualo_bin = Path.home() / ".local" / "bin" / PRG_NAME
     cmd = (
-        [str(uzalo_bin), "--settings"]
-        if uzalo_bin.is_file() and os.access(uzalo_bin, os.X_OK)
+        [str(ualo_bin), "--settings"]
+        if ualo_bin.is_file() and os.access(ualo_bin, os.X_OK)
         else [sys.executable, "-m", "uzalo.ui_attention", "settings"]
     )
     try:
@@ -1420,7 +1422,7 @@ def _apply_mode_cli(mode: str, config_dir: Path = CONFIG_DIR) -> int:
         "calm": "Cân bằng (Calm)",
         "deep_focus": "Tập trung sâu (Deep Focus)",
     }
-    print(f"Đã chuyển UZalo sang chế độ: {labels.get(mode, mode)}")
+    print(f"Đã chuyển Ualo sang chế độ: {labels.get(mode, mode)}")
     return 0
 
 
@@ -1443,10 +1445,10 @@ def _apply_snooze_cli(minutes: int, config_dir: Path = CONFIG_DIR) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for UZalo."""
+    """CLI entry point for Ualo."""
     parser = argparse.ArgumentParser(
         prog=PRG_NAME,
-        description="UZalo — ứng dụng Zalo tối ưu cho Ubuntu",
+        description="Ualo — ứng dụng nhắn tin & gọi điện tối ưu cho Zalo trên Ubuntu",
     )
     parser.add_argument(
         "--desktop",
@@ -1477,7 +1479,7 @@ def main(argv: list[str] | None = None) -> int:
         "--mode",
         choices=ATTENTION_MODES,
         default=None,
-        help="Switch UZalo Attention mode (active, calm, deep_focus)",
+        help="Switch Ualo Attention mode (active, calm, deep_focus)",
     )
     parser.add_argument(
         "--snooze",
@@ -1494,7 +1496,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--quit",
         action="store_true",
-        help="Quit running UZalo instances cleanly",
+        help="Quit running Ualo instances cleanly",
     )
     parser.add_argument(
         "--self-test",

@@ -1,4 +1,4 @@
-"""Idempotent runtime patches for the extracted UZalo Desktop bundle."""
+"""Idempotent runtime patches for the extracted Ualo Desktop bundle."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : "zalo.desktop";',
-        '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : (process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");',
+        '\t\tprocess.env.CHROME_DESKTOP = isFlatpak ? `${process.env.FLATPAK_ID || "net.vietnamlinuxfamily.zalo_for_linux"}.desktop` : (process.env.ZALO_DESKTOP_FILE || "ualo.desktop");',
     ),
     (
         "\t\tlocale: trayLocale,",
@@ -113,7 +113,7 @@ _BUILD_MAIN_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t}\n"
         "\t\ttry {\n"
         "\t\t\ttray = new Tray(iconPath);\n"
-        '\t\t\ttray.setToolTip("UZalo");\n'
+        '\t\t\ttray.setToolTip("Ualo");\n'
         '\t\t\ttray.on("click", showMainWindow);\n'
         '\t\t\ttray.on("double-click", showMainWindow);\n'
         '\t\t\tif (typeof global.__uzaloRebindTrayBadge === "function") {\n'
@@ -166,10 +166,10 @@ _TRAY_MENU_PAIRS: tuple[tuple[str, str], ...] = (
 )
 
 _TRAY_MENU_LOCALE_PAIRS: tuple[tuple[str, str], ...] = (
-    ('"Mở Zalo"', '"Mở UZalo"'),
-    ('"Open Zalo"', '"Open UZalo"'),
-    ('"Ẩn Zalo"', '"Ẩn UZalo"'),
-    ('"Hide Zalo"', '"Hide UZalo"'),
+    ('"Mở Zalo"', '"Mở Ualo"'),
+    ('"Open Zalo"', '"Open Ualo"'),
+    ('"Ẩn Zalo"', '"Ẩn Ualo"'),
+    ('"Hide Zalo"', '"Hide Ualo"'),
 )
 
 _LAUNCHER_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
@@ -179,7 +179,7 @@ _LAUNCHER_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         '\t\tif (app.setDesktopName) {\n\t\t\tapp.setDesktopName("zalo");\n\t\t}',
-        '\t\tif (app.setDesktopName) {\n\t\t\tapp.setDesktopName(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");\n\t\t}',
+        '\t\tif (app.setDesktopName) {\n\t\t\tapp.setDesktopName(process.env.ZALO_DESKTOP_FILE || "ualo.desktop");\n\t\t}',
     ),
     (
         '\tipcMain.on("zalo-notification-badge-count", (_event, rawCount) => {\n\t\tsetCount(rawCount);\n\t});',
@@ -220,7 +220,7 @@ _TRAY_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
         "\t_tray.setImage(count > 0 ? _nativeImage.createFromBuffer(renderTrayBadge(_baseBuffer, count)) : _iconPath);",
         "\t_tray.setImage(count > 0 ? _nativeImage.createFromBuffer(renderTrayBadge(_baseBuffer, count)) : _iconPath);\n"
         '\tif (typeof _tray.setToolTip === "function") {\n'
-        '\t\t_tray.setToolTip(count > 0 ? `UZalo (${count} chưa đọc)` : "UZalo");\n'
+        '\t\t_tray.setToolTip(count > 0 ? `Ualo (${count} chưa đọc)` : "Ualo");\n'
         "\t}",
     ),
     (
@@ -234,7 +234,7 @@ _TRAY_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t_tray.setImage(_iconPath);\n"
         "\t}\n"
         '\tif (typeof _tray.setToolTip === "function") {\n'
-        '\t\t_tray.setToolTip(_lastCount > 0 ? `UZalo (${_lastCount} chưa đọc)` : "UZalo");\n'
+        '\t\t_tray.setToolTip(_lastCount > 0 ? `Ualo (${_lastCount} chưa đọc)` : "Ualo");\n'
         "\t}\n"
         "}\n"
         "global.__uzaloRebindTrayBadge = rebindTray;\n"
@@ -498,8 +498,8 @@ function notifyMissed(state, assetsDir) {
 \t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");
 \t\tconst isVideo = Boolean(state && state.video);
 \t\tconst body = locale === "en"
-\t\t\t? `You missed a ${isVideo ? "video " : ""}call on UZalo · Click to open`
-\t\t\t: `Bạn có cuộc gọi ${isVideo ? "video " : ""}nhỡ trên UZalo · Nhấn để mở`;
+\t\t\t? `You missed a ${isVideo ? "video " : ""}call on Ualo · Click to open`
+\t\t\t: `Bạn có cuộc gọi ${isVideo ? "video " : ""}nhỡ trên Ualo · Nhấn để mở`;
 \t\tconst notif = new Notification({
 \t\t\ttitle: (locale === "en" ? "Missed call — " : "Cuộc gọi nhỡ — ") + caller,
 \t\t\tbody,
@@ -556,7 +556,7 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         '\t\tshow: false,\n\t\ttitle: "Zalo: " + translate("incoming"),',
-        '\t\ticon: resolveBrandIcon(assetsDir),\n\t\tshow: false,\n\t\ttitle: "UZalo: " + translate("incoming"),',
+        '\t\ticon: resolveBrandIcon(assetsDir),\n\t\tshow: false,\n\t\ttitle: "Ualo: " + translate("incoming"),',
     ),
     (
         "\t\tnotice.showInactive();\n"
@@ -604,7 +604,7 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         '\t\twin.setTitle("Zalo: " + translate("incoming"));',
-        '\t\twin.setTitle("UZalo: " + translate("incoming"));',
+        '\t\twin.setTitle("Ualo: " + translate("incoming"));',
     ),
     (
         "function isOpen() {\n\treturn !!(win && !win.isDestroyed());\n}",
@@ -676,7 +676,7 @@ _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         '\t\tw.setTitle("Zalo Call - " + (m.name || "Zalo"));',
-        '\t\tw.setTitle("UZalo Call - " + (m.name || "UZalo"));',
+        '\t\tw.setTitle("Ualo Call - " + (m.name || "Ualo"));',
     ),
     (
         '\t} else if (m.type === "close") {\n\t\tcamStartOff = false;\n\t\tif (incoming.isOpen()) incoming.close();',
@@ -883,7 +883,7 @@ _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         "app.setDesktopName('zalo');",
-        "app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'uzalo.desktop');",
+        "app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'ualo.desktop');",
     ),
     (
         _MAIN_DIST_CREATE_NOTIF_OLD,
@@ -966,7 +966,7 @@ def patch_zcall_call_js(source: str) -> tuple[str, bool]:
 
 
 def patch_build_main_js(source: str) -> tuple[str, bool]:
-    """Load uzalo-attention, set UZalo CHROME_DESKTOP fallback/tooltip, and keep Zalo appName."""
+    """Load uzalo-attention, set Ualo CHROME_DESKTOP fallback/tooltip, and keep Zalo appName."""
     updated = source
     legacy_reg = "\t\t\tshowMainWindow\n\t\t});"
     upgraded_reg = "\t\t\tshowMainWindow,\n\t\t\tgetMainWindow: () => mainWindow\n\t\t});"
@@ -984,21 +984,21 @@ def patch_tray_menu_js(source: str) -> tuple[str, bool]:
 
 
 def patch_tray_menu_locale_json(source: str) -> tuple[str, bool]:
-    """Update tray menu show/hide branding from Zalo to UZalo."""
+    """Update tray menu show/hide branding from Zalo to Ualo."""
     return _apply_exact_replacements(
         source, _TRAY_MENU_LOCALE_PAIRS, "build/plugins/tray-menu/locale.json"
     )
 
 
 def patch_launcher_badge_js(source: str) -> tuple[str, bool]:
-    """Bind Linux launcher badge to uzalo.desktop and mirror app.setBadgeCount to Unity D-Bus."""
+    """Bind Linux launcher badge to ualo.desktop and mirror app.setBadgeCount to Unity D-Bus."""
     return _apply_exact_replacements(
         source, _LAUNCHER_BADGE_PAIRS, "build/plugins/launcher-badge/index.js"
     )
 
 
 def patch_tray_badge_js(source: str) -> tuple[str, bool]:
-    """Sync UZalo unread count into the system tray tooltip."""
+    """Sync Ualo unread count into the system tray tooltip."""
     return _apply_exact_replacements(
         source, _TRAY_BADGE_PAIRS, "build/plugins/tray-badge/index.js"
     )
@@ -1281,7 +1281,7 @@ def _wrap_text_transform(
 
 
 def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[str]:
-    """Install uzalo-attention.js and patch extracted UZalo Desktop ASAR/main-dist bundles."""
+    """Install uzalo-attention.js and patch extracted Ualo Desktop ASAR/main-dist bundles."""
     patched: list[str] = []
 
     attention_dst = appdir / "app" / "uzalo-attention.js"

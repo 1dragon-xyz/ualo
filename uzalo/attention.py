@@ -1,4 +1,4 @@
-"""Attention policy, priority inbox store, and break-time digest helpers for UZalo."""
+"""Attention policy, priority inbox store, and break-time digest helpers for Ualo."""
 
 from __future__ import annotations
 
@@ -184,7 +184,7 @@ class InboxStore:
                     "id": item_id,
                     "kind": str(entry.get("kind") or "message"),
                     "priority": str(entry.get("priority") or "normal"),
-                    "sender": str(entry.get("sender") or "UZalo"),
+                    "sender": str(entry.get("sender") or "Ualo"),
                     "preview": str(entry.get("preview") or ""),
                     "count": max(1, int(entry.get("count") or 1)),
                     "first_ts": int(entry.get("first_ts") or now),
@@ -277,7 +277,7 @@ class InboxStore:
                 "id": item_id,
                 "kind": kind,
                 "priority": priority,
-                "sender": sender or "UZalo",
+                "sender": sender or "Ualo",
                 "preview": preview[:240],
                 "count": 1,
                 "first_ts": now,
@@ -387,7 +387,7 @@ class AttentionEngine:
         """Decide whether a message triggers an OS notification/sound or sits quietly in Digest."""
         now = time.time() if now_ts is None else float(now_ts)
         now_int = int(now)
-        sender = (title or "UZalo").strip()
+        sender = (title or "Ualo").strip()
         snippet = (body or "").strip()
 
         priority, reason = self._classify_text(sender, snippet)
@@ -621,11 +621,11 @@ class AttentionEngine:
             parts.append(f"{vip_count} VIP/Khẩn")
         summary_line = " · ".join(parts)
         if top_names:
-            summary_line = f"{summary_line} ({top_names}). Nhấn để mở UZalo."
+            summary_line = f"{summary_line} ({top_names}). Nhấn để mở Ualo."
 
         return DigestSummary(
             slot=slot,
-            title=f"UZalo — Tóm tắt giờ nghỉ ({hhmm})",
+            title=f"Ualo — Tóm tắt giờ nghỉ ({hhmm})",
             body=summary_line,
             pending_count=len(items),
             vip_count=vip_count,

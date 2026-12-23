@@ -10,9 +10,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-APP_ID = "com.uzalo.App"
-APP_NAME = "UZalo"
-PRG_NAME = "uzalo"
+APP_ID = "com.ualo.App"
+APP_NAME = "Ualo"
+PRG_NAME = "ualo"
 ZALO_URL = "https://chat.zalo.me/"
 
 ALLOWED_ZALO_DOMAINS: tuple[str, ...] = (
@@ -22,9 +22,9 @@ ALLOWED_ZALO_DOMAINS: tuple[str, ...] = (
     "zadn.vn",
 )
 
-CONFIG_DIR = Path.home() / ".config" / "uzalo"
-DATA_DIR = Path.home() / ".local" / "share" / "uzalo"
-CACHE_DIR = Path.home() / ".cache" / "uzalo"
+CONFIG_DIR = Path.home() / ".config" / "ualo"
+DATA_DIR = Path.home() / ".local" / "share" / "ualo"
+CACHE_DIR = Path.home() / ".cache" / "ualo"
 ATTENTION_INBOX_PATH = DATA_DIR / "attention-inbox.json"
 
 ATTENTION_MODES: tuple[str, ...] = ("active", "calm", "deep_focus")
@@ -219,7 +219,7 @@ class AttentionSettings:
 
 @dataclass
 class AppSettings:
-    """Persistent user preferences for UZalo."""
+    """Persistent user preferences for Ualo."""
 
     lite_mode: bool = True
     focus_mode: bool = False
@@ -356,13 +356,13 @@ def resolve_unique_download_path(downloads_dir: Path, suggested_filename: str) -
     raw_name = (suggested_filename or "").replace("\\", "/").strip()
     basename = Path(raw_name).name.strip().lstrip(".")
     if not basename or basename in (".", ".."):
-        basename = "uzalo-download"
+        basename = "ualo-download"
 
     candidate = downloads_dir / basename
     if not candidate.exists():
         return candidate
 
-    stem = candidate.stem or "uzalo-download"
+    stem = candidate.stem or "ualo-download"
     suffix = candidate.suffix
     index = 1
     while True:

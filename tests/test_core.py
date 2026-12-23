@@ -1,4 +1,4 @@
-"""Unit tests for UZalo pure helpers, security checks, settings, and icon generation."""
+"""Unit tests for Ualo pure helpers, security checks, settings, and optical icon generation."""
 
 from __future__ import annotations
 
@@ -24,7 +24,10 @@ from uzalo.app import (
 )
 from uzalo.assets import (
     DESKTOP_ICON_TARGETS,
+    ICON_MICRO_SVG,
     ICON_SVG,
+    ICON_SYMBOLIC_SVG,
+    ICON_UNREAD_SVG,
     apply_desktop_brand_icons,
     ensure_icons,
 )
@@ -69,8 +72,8 @@ from uzalo.ui_attention import run_attention_ui_smoke_test
 
 class CoreHelpersTest(unittest.TestCase):
     def test_brand_constants(self) -> None:
-        self.assertEqual(APP_NAME, "UZalo")
-        self.assertEqual(PRG_NAME, "uzalo")
+        self.assertEqual(APP_NAME, "Ualo")
+        self.assertEqual(PRG_NAME, "ualo")
 
     def test_allowed_zalo_hosts(self) -> None:
         allowed = [
@@ -128,7 +131,7 @@ class CoreHelpersTest(unittest.TestCase):
                 resolve_unique_download_path(dl_dir, "...secret"), dl_dir / "secret"
             )
             self.assertEqual(
-                resolve_unique_download_path(dl_dir, ""), dl_dir / "uzalo-download"
+                resolve_unique_download_path(dl_dir, ""), dl_dir / "ualo-download"
             )
 
             # Collision numbering
@@ -173,16 +176,22 @@ class CoreHelpersTest(unittest.TestCase):
 
     def test_ensure_icons_outputs_valid_png_and_ubuntu_brand(self) -> None:
         self.assertIn("#1E293B", ICON_SVG)
+        self.assertIn("#2DD4BF", ICON_SVG)
         self.assertIn("#0D9488", ICON_SVG)
         self.assertIn("#0F172A", ICON_SVG)
+        self.assertIn("#2DD4BF", ICON_MICRO_SVG)
+        self.assertIn("currentColor", ICON_SYMBOLIC_SVG)
+        self.assertIn("#FF3B30", ICON_UNREAD_SVG)
         self.assertNotIn("#0068FF", ICON_SVG.upper())
         with tempfile.TemporaryDirectory() as tmp:
             out = ensure_icons(Path(tmp))
-            self.assertEqual(out["svg"].name, "uzalo.svg")
-            self.assertEqual(out["png_64"].name, "uzalo.png")
-            self.assertEqual(out["png_128"].name, "uzalo-128.png")
-            self.assertEqual(out["unread_png"].name, "uzalo-unread.png")
+            self.assertEqual(out["svg"].name, "ualo.svg")
+            self.assertEqual(out["symbolic_svg"].name, "ualo-symbolic.svg")
+            self.assertEqual(out["png_64"].name, "ualo.png")
+            self.assertEqual(out["png_128"].name, "ualo-128.png")
+            self.assertEqual(out["unread_png"].name, "ualo-unread.png")
             self.assertTrue(out["svg"].is_file())
+            self.assertTrue(out["symbolic_svg"].is_file())
             for key in ("png_64", "png_128", "unread_png"):
                 data = out[key].read_bytes()
                 self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
@@ -354,7 +363,7 @@ class CoreHelpersTest(unittest.TestCase):
             self.assertEqual(asar_path.read_bytes(), raw_out)
 
     def test_cli_version_flag(self) -> None:
-        cli_path = Path(__file__).resolve().parent.parent / "bin" / "uzalo"
+        cli_path = Path(__file__).resolve().parent.parent / "bin" / "ualo"
         proc = subprocess.run(
             [sys.executable, str(cli_path), "--version"],
             capture_output=True,
@@ -378,8 +387,8 @@ class CoreHelpersTest(unittest.TestCase):
             self.assertIsNotNone(resolved)
             exe, env = resolved  # type: ignore[misc]
             self.assertEqual(exe, fake_apprun)
-            self.assertEqual(env["ZALO_DESKTOP_FILE"], "uzalo.desktop")
-            self.assertEqual(env["CHROME_DESKTOP"], "uzalo.desktop")
+            self.assertEqual(env["ZALO_DESKTOP_FILE"], "ualo.desktop")
+            self.assertEqual(env["CHROME_DESKTOP"], "ualo.desktop")
 
     def test_patch_build_main_js_preserves_app_name_and_is_idempotent(self) -> None:
         sample = (
@@ -421,9 +430,9 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn('shell, powerMonitor } = require("electron");', patched)
         self.assertIn('app.setName("Zalo");', patched)
         self.assertIn('app.setMaxListeners(30);', patched)
-        self.assertIn('(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop")', patched)
+        self.assertIn('(process.env.ZALO_DESKTOP_FILE || "ualo.desktop")', patched)
         self.assertIn('function createOrRebuildTray(reason)', patched)
-        self.assertIn('tray.setToolTip("UZalo");', patched)
+        self.assertIn('tray.setToolTip("Ualo");', patched)
         self.assertIn('rebuildTray: createOrRebuildTray', patched)
         self.assertIn('powerMonitor,', patched)
         self.assertIn('uzalo-attention.js', patched)
@@ -456,8 +465,8 @@ class CoreHelpersTest(unittest.TestCase):
         locale_sample = '{"tray-menu.show":{"vi":"Mở Zalo","en":"Open Zalo"},"tray-menu.hide":{"vi":"Ẩn Zalo","en":"Hide Zalo"}}'
         patched_loc, ch_l = patch_tray_menu_locale_json(locale_sample)
         self.assertTrue(ch_l)
-        self.assertIn('"Mở UZalo"', patched_loc)
-        self.assertIn('"Hide UZalo"', patched_loc)
+        self.assertIn('"Mở Ualo"', patched_loc)
+        self.assertIn('"Hide Ualo"', patched_loc)
         self.assertFalse(patch_tray_menu_locale_json(patched_loc)[1])
 
         preload_sample = "/* zalo-language-main-transport */\nconsole.log('ok');\n"
@@ -506,13 +515,13 @@ class CoreHelpersTest(unittest.TestCase):
             '\tgetDesktopFiles(_app).forEach((d) => execFile("gdbus", [d, payload], {}, () => {}));\n'
             '}\n'
             'function normalizeCount(n) { return Math.max(0, Number.parseInt(n, 10) || 0); }\n'
-            'function getDesktopFiles() { return [process.env.ZALO_DESKTOP_FILE || "uzalo.desktop"]; }\n'
+            'function getDesktopFiles() { return [process.env.ZALO_DESKTOP_FILE || "ualo.desktop"]; }\n'
             'module.exports = { register };\n'
         )
         patched, changed = patch_launcher_badge_js(sample)
         self.assertTrue(changed)
         self.assertIn(
-            'app.setDesktopName(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop");',
+            'app.setDesktopName(process.env.ZALO_DESKTOP_FILE || "ualo.desktop");',
             patched,
         )
         patched_again, changed_again = patch_launcher_badge_js(patched)
@@ -533,9 +542,9 @@ class CoreHelpersTest(unittest.TestCase):
                 "const req = (name) => name === 'child_process' ? { execFile: (_c, args, _o, cb) => { execCalls.push(args); cb && cb(null); } } : require(name);\n"
                 "vm.runInNewContext("
                 + json.dumps(patched)
-                + ", { module: mod, exports: mod.exports, require: req, process: { ...process, platform: 'linux', env: { ...process.env, ZALO_DESKTOP_FILE: 'uzalo.desktop' } } });\n"
+                + ", { module: mod, exports: mod.exports, require: req, process: { ...process, platform: 'linux', env: { ...process.env, ZALO_DESKTOP_FILE: 'ualo.desktop' } } });\n"
                 "mod.exports.register({ app, ipcMain });\n"
-                "assert.strictEqual(desktopName, 'uzalo.desktop');\n"
+                "assert.strictEqual(desktopName, 'ualo.desktop');\n"
                 "app.setBadgeCount(4);\n"
                 "assert.deepStrictEqual(badgeCalls, [4]);\n"
                 "assert.strictEqual(execCalls.length, 1);\n"
@@ -566,7 +575,7 @@ class CoreHelpersTest(unittest.TestCase):
         )
         patched, changed = patch_tray_badge_js(sample)
         self.assertTrue(changed)
-        self.assertIn('_tray.setToolTip(count > 0 ? `UZalo (${count} chưa đọc)` : "UZalo");', patched)
+        self.assertIn('_tray.setToolTip(count > 0 ? `Ualo (${count} chưa đọc)` : "Ualo");', patched)
         self.assertIn('function rebindTray(nextTray)', patched)
         self.assertIn('module.exports = { register, rebindTray };', patched)
         patched_again, changed_again = patch_tray_badge_js(patched)
@@ -588,10 +597,10 @@ class CoreHelpersTest(unittest.TestCase):
                 "mod.exports.register({ app, tray: t1, nativeImage, iconPath: '/tmp/icon.png' });\n"
                 "app.setBadgeCount(4);\n"
                 "assert.deepStrictEqual(t1.imgs, ['badge-4']);\n"
-                "assert.deepStrictEqual(t1.tips, ['UZalo (4 chưa đọc)']);\n"
+                "assert.deepStrictEqual(t1.tips, ['Ualo (4 chưa đọc)']);\n"
                 "mod.exports.rebindTray(t2);\n"
                 "assert.deepStrictEqual(t2.imgs, ['badge-4']);\n"
-                "assert.deepStrictEqual(t2.tips, ['UZalo (4 chưa đọc)']);\n"
+                "assert.deepStrictEqual(t2.tips, ['Ualo (4 chưa đọc)']);\n"
                 "assert.strictEqual(g.__uzaloRebindTrayBadge, mod.exports.rebindTray);\n"
             )
             proc = subprocess.run(
@@ -663,7 +672,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn('urgency: "critical"', patched_inc)
         self.assertIn("function notifyMissed(state, assetsDir)", patched_inc)
         self.assertIn("function notifyOutgoingFailure(state, statusCode, assetsDir)", patched_inc)
-        self.assertIn('"UZalo: " + translate("incoming")', patched_inc)
+        self.assertIn('"Ualo: " + translate("incoming")', patched_inc)
         self.assertFalse(patch_zcall_incoming_js(patched_inc)[1])
 
         window_sample = (
@@ -721,7 +730,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn("incoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR)", patched_win)
         self.assertIn("FAILURE_CLOSE_DELAY_MS = 4500", patched_win)
         self.assertIn("incomingDismissedByUser = true;", patched_win)
-        self.assertIn('w.setTitle("UZalo Call - " + (m.name || "UZalo"));', patched_win)
+        self.assertIn('w.setTitle("Ualo Call - " + (m.name || "Ualo"));', patched_win)
         self.assertFalse(patch_zcall_window_js(patched_win)[1])
 
         node_bin = shutil.which("node")
@@ -799,7 +808,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertTrue(changed)
         self.assertIn('if("darwin"!==process.platform){this.isAppSigned=!1;return!1;}', patched)
         self.assertIn("process.env.TMPDIR", patched)
-        self.assertIn("app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'uzalo.desktop');", patched)
+        self.assertIn("app.setDesktopName(process.env.ZALO_DESKTOP_FILE || 'ualo.desktop');", patched)
         self.assertIn("global.__uzaloPlayNotifySound", patched)
         self.assertIn("global.__uzaloFocusMainWindow", patched)
         self.assertIn("global.__uzaloAttention", patched)
@@ -927,7 +936,7 @@ class CoreHelpersTest(unittest.TestCase):
             dig1 = engine.check_due_digest(slot_dt)
             self.assertIsNotNone(dig1)
             self.assertIn("11:30", dig1.title)  # type: ignore[union-attr]
-            self.assertIn("Nhấn để mở UZalo.", dig1.body)  # type: ignore[union-attr]
+            self.assertIn("Nhấn để mở Ualo.", dig1.body)  # type: ignore[union-attr]
             self.assertIsNone(engine.check_due_digest(slot_dt))
 
             # Snooze mode forces deep_focus even when configured mode is active
@@ -1008,7 +1017,7 @@ class CoreHelpersTest(unittest.TestCase):
             const digestDt = new Date(2026, 11, 15, 11, 30, 0);
             const dig = ctrl.checkDueDigest(digestDt);
             assert.ok(dig && dig.title.includes('11:30'));
-            assert.ok(dig.body.includes('Nhấn để mở UZalo.'));
+            assert.ok(dig.body.includes('Nhấn để mở Ualo.'));
             assert.strictEqual(ctrl.checkDueDigest(digestDt), null);
             """
             proc = subprocess.run(
@@ -1134,6 +1143,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         list_cmds = [c for c in recorded_cmds if "list-units" in c]
         self.assertEqual(len(list_cmds), 1)
+        self.assertIn("app-ualo-*.scope", list_cmds[0])
         self.assertIn("app-uzalo-*.scope", list_cmds[0])
         self.assertIn("app-zalo-*.scope", list_cmds[0])
         stop_cmds = [c for c in recorded_cmds if "stop" in c and "app-uzalo-123.scope" in c]
@@ -1178,7 +1188,7 @@ class CoreHelpersTest(unittest.TestCase):
             const mockMainWin = {{
               zcallWindow: false,
               isDestroyed: () => false,
-              getTitle: () => 'UZalo',
+              getTitle: () => 'Ualo',
               isMinimized: () => true,
               restore: () => {{}},
               isVisible: () => false,

@@ -1,4 +1,4 @@
-"""Native GTK 3 Focus & Notification Settings window for UZalo."""
+"""Native GTK 3 Focus & Notification Settings window for Ualo."""
 
 from __future__ import annotations
 
@@ -17,10 +17,11 @@ from uzalo.attention import (
 from uzalo.config import (
     APP_NAME,
     CONFIG_DIR,
+    PRG_NAME,
     SettingsStore,
 )
 
-ATTENTION_UI_APP_ID = "com.uzalo.AttentionUI"
+ATTENTION_UI_APP_ID = "com.ualo.AttentionUI"
 
 MODE_LABELS: dict[str, str] = {
     "active": "⚡ Tương tác nhanh",
@@ -425,10 +426,10 @@ def run_attention_ui(
                 self._window.show_all()
                 self._window.present()
 
-    GLib.set_prgname("uzalo")
+    GLib.set_prgname(PRG_NAME)
     GLib.set_application_name(APP_NAME)
     app = _AttentionUIApp()
-    return app.run(["uzalo", "settings"])
+    return app.run([PRG_NAME, "settings"])
 
 
 def run_attention_ui_smoke_test(
