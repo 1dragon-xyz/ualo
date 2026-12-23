@@ -362,8 +362,8 @@ let silentIncoming = null;
 let currentCallDecision = null;
 const missedNotifs = new Set();
 function getDesktopEntry() {
-\tconst raw = String(process.env.ZALO_DESKTOP_FILE || "uzalo.desktop").trim();
-\tif (!raw) return "uzalo.desktop";
+\tconst raw = String(process.env.ZALO_DESKTOP_FILE || "ualo.desktop").trim();
+\tif (!raw) return "ualo.desktop";
 \treturn raw.endsWith(".desktop") ? raw : raw + ".desktop";
 }
 function resolveBrandIcon(assetsDir) {

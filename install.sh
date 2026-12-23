@@ -33,6 +33,12 @@ migrate_legacy_dir "$HOME/.config/zalo-lite" "$CONFIG_DIR"
 migrate_legacy_dir "$HOME/.local/share/zalo-lite" "$DATA_DIR"
 migrate_legacy_dir "$HOME/.cache/zalo-lite" "$CACHE_DIR"
 
+# Rewrite legacy autostart Exec path if it still points to ~/.local/share/uzalo or zalo-lite
+AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"
+if [[ -f "$AUTOSTART_FILE" ]]; then
+  sed -i -E "s#$HOME/\.local/share/(uzalo|zalo-lite)/#$DATA_DIR/#g" "$AUTOSTART_FILE"
+fi
+
 mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_SCALABLE_DIR" "$ICON_128_DIR" "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
 chmod 700 "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
 chmod +x "$ROOT_DIR/bin/ualo"

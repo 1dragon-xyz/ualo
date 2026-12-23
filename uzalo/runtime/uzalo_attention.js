@@ -1315,7 +1315,7 @@ function createAttentionController(options = {}) {
 					lastDigestCheckKey = minuteKey;
 					const digest = checkDueDigest(nowDate);
 					if (digest && Notification && Notification.isSupported()) {
-						const iconCandidate = path.join(path.dirname(inboxPath), "tray-icons", "uzalo-128.png");
+						const iconCandidate = path.join(path.dirname(inboxPath), "tray-icons", "ualo-128.png");
 						const notif = new Notification({
 							title: digest.title,
 							body: digest.body,
