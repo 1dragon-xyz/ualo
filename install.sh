@@ -33,10 +33,14 @@ migrate_legacy_dir "$HOME/.config/zalo-lite" "$CONFIG_DIR"
 migrate_legacy_dir "$HOME/.local/share/zalo-lite" "$DATA_DIR"
 migrate_legacy_dir "$HOME/.cache/zalo-lite" "$CACHE_DIR"
 
-# Rewrite legacy autostart Exec path if it still points to ~/.local/share/uzalo or zalo-lite
+# Rewrite legacy or direct unsandboxed autostart Exec lines to launch via the ualo wrapper
 AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"
 if [[ -f "$AUTOSTART_FILE" ]]; then
-  sed -i -E "s#$HOME/\.local/share/(uzalo|zalo-lite)/#$DATA_DIR/#g" "$AUTOSTART_FILE"
+  sed -i -E \
+    -e "s#$HOME/\.local/share/(uzalo|zalo-lite)/#$DATA_DIR/#g" \
+    -e "s#^Exec=$DATA_DIR/desktop/appdir/(zalo|AppRun)([[:space:]]+--no-sandbox)?[[:space:]]+--hidden([[:space:]]+--no-sandbox)?[[:space:]]*\$#Exec=$BIN_DIR/ualo --minimized#" \
+    -e "s#^Exec=$DATA_DIR/desktop/appdir/(zalo|AppRun)([[:space:]]+--no-sandbox)?[[:space:]]*\$#Exec=$BIN_DIR/ualo#" \
+    "$AUTOSTART_FILE"
 fi
 
 mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_SCALABLE_DIR" "$ICON_128_DIR" "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"

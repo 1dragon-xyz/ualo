@@ -6,6 +6,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -65,6 +66,7 @@ def _spawn_detached(
     )
     subprocess.Popen(
         launch_cmd,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -268,11 +270,11 @@ def _quit_running_instance() -> int:
 
     uid = str(os.getuid())
     subprocess.run(
-        ["pkill", "-TERM", "-u", uid, "-f", str(DESKTOP_APPIMAGE_PATH)],
+        ["pkill", "-TERM", "-u", uid, "-f", f"^{re.escape(str(DESKTOP_APPIMAGE_PATH))}( |$)"],
         check=False,
     )
     subprocess.run(
-        ["pkill", "-TERM", "-u", uid, "-f", str(DESKTOP_APPDIR_PATH / "zalo")],
+        ["pkill", "-TERM", "-u", uid, "-f", f"^{re.escape(str(DESKTOP_APPDIR_PATH / 'zalo'))}( |$)"],
         check=False,
     )
     subprocess.run(
@@ -282,7 +284,7 @@ def _quit_running_instance() -> int:
             "-u",
             uid,
             "-f",
-            "net.vietnamlinuxfamily.zalo_for_linux|/zalo --no-sandbox",
+            r"^(/[^ ]*)?net\.vietnamlinuxfamily\.zalo_for_linux|^/[^ ]*/zalo --no-sandbox( |$)",
         ],
         check=False,
     )
@@ -1536,7 +1538,7 @@ def main(argv: list[str] | None = None) -> int:
     extra = [args.uri] if args.uri else None
     if args.desktop or _resolve_desktop_launch() is not None:
         return _launch_desktop_mode(
-            minimized=args.minimized, detach=False, extra_args=extra
+            minimized=args.minimized, detach=True, extra_args=extra
         )
     return _build_and_run_app(start_minimized=args.minimized)
 

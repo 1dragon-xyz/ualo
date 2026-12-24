@@ -21,6 +21,8 @@ from uzalo.app import (
     _apply_snooze_cli,
     _quit_running_instance,
     _resolve_desktop_launch,
+    _spawn_detached,
+    main as app_main,
 )
 from uzalo.assets import (
     DESKTOP_ICON_TARGETS,
@@ -1148,6 +1150,15 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertIn("app-zalo-*.scope", list_cmds[0])
         stop_cmds = [c for c in recorded_cmds if "stop" in c and "app-uzalo-123.scope" in c]
         self.assertEqual(len(stop_cmds), 1)
+        pkill_cmds = [c for c in recorded_cmds if c and c[0] == "pkill"]
+        self.assertEqual(len(pkill_cmds), 3)
+        import re as _re
+        shell_line = (
+            "bash -c pgrep -f ~/.local/share/ualo/desktop/appdir/zalo --no-sandbox"
+        )
+        for cmd in pkill_cmds:
+            pattern = cmd[-1]
+            self.assertIsNone(_re.search(pattern, shell_line), msg=f"unsafe pkill pattern: {pattern}")
 
     def test_runtime_persistent_notifications_and_thread_routing_node(self) -> None:
         node_bin = shutil.which("node")
@@ -1812,6 +1823,111 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
             [node_bin, "-e", driver], capture_output=True, text=True, check=False
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_spawn_detached_and_main_desktop_launch_isolate_stdio(self) -> None:
+        with mock.patch("uzalo.app.shutil.which", return_value="/usr/bin/systemd-run"), mock.patch(
+            "uzalo.app.subprocess.Popen"
+        ) as popen_mock:
+            _spawn_detached(
+                ["/tmp/app/AppRun", "--no-sandbox"],
+                extra_env={"ZALO_DESKTOP_FILE": "ualo.desktop"},
+            )
+            popen_mock.assert_called_once()
+            cmd, kwargs = popen_mock.call_args.args[0], popen_mock.call_args.kwargs
+            self.assertEqual(
+                cmd,
+                [
+                    "/usr/bin/systemd-run",
+                    "--user",
+                    "--no-block",
+                    "--collect",
+                    "--setenv=ZALO_DESKTOP_FILE=ualo.desktop",
+                    "/tmp/app/AppRun",
+                    "--no-sandbox",
+                ],
+            )
+            self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertIs(kwargs["stdout"], subprocess.DEVNULL)
+            self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
+            self.assertTrue(kwargs["start_new_session"])
+
+        with mock.patch("uzalo.app.shutil.which", return_value=None), mock.patch(
+            "uzalo.app.subprocess.Popen"
+        ) as popen_mock:
+            _spawn_detached(["/tmp/app/AppRun", "--no-sandbox"])
+            cmd, kwargs = popen_mock.call_args.args[0], popen_mock.call_args.kwargs
+            self.assertEqual(cmd, ["/tmp/app/AppRun", "--no-sandbox"])
+            self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertIs(kwargs["stdout"], subprocess.DEVNULL)
+            self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
+            self.assertTrue(kwargs["start_new_session"])
+
+        with mock.patch(
+            "uzalo.app._resolve_desktop_launch",
+            return_value=(Path("/tmp/app/AppRun"), {}),
+        ), mock.patch("uzalo.app._launch_desktop_mode", return_value=0) as launch_mock:
+            self.assertEqual(app_main(["--minimized"]), 0)
+            launch_mock.assert_called_once_with(
+                minimized=True, detach=True, extra_args=None
+            )
+
+    def test_install_sh_rewrites_autostart_to_ualo_wrapper(self) -> None:
+        install_sh = (Path(__file__).resolve().parent.parent / "install.sh").read_text(
+            encoding="utf-8"
+        )
+        start = install_sh.index('AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"')
+        end = install_sh.index("\nfi", start) + 3
+        snippet = install_sh[start:end]
+
+        cases = [
+            (
+                "Exec={home}/.local/share/ualo/desktop/appdir/zalo --hidden",
+                "Exec={home}/.local/bin/ualo --minimized",
+            ),
+            (
+                "Exec={home}/.local/share/uzalo/desktop/appdir/zalo --hidden",
+                "Exec={home}/.local/bin/ualo --minimized",
+            ),
+            (
+                "Exec={home}/.local/share/ualo/desktop/appdir/AppRun --no-sandbox --hidden",
+                "Exec={home}/.local/bin/ualo --minimized",
+            ),
+            (
+                "Exec={home}/.local/share/ualo/desktop/appdir/zalo",
+                "Exec={home}/.local/bin/ualo",
+            ),
+            (
+                "Exec={home}/.local/bin/ualo --minimized",
+                "Exec={home}/.local/bin/ualo --minimized",
+            ),
+        ]
+        for raw_exec, expected_exec in cases:
+            with self.subTest(raw_exec=raw_exec), tempfile.TemporaryDirectory() as tmp:
+                fake_home = Path(tmp)
+                autostart = fake_home / ".config" / "autostart" / "zalo.desktop"
+                autostart.parent.mkdir(parents=True)
+                autostart.write_text(
+                    f"[Desktop Entry]\nType=Application\n{raw_exec.format(home=fake_home)}\n",
+                    encoding="utf-8",
+                )
+                script = (
+                    f'HOME="{fake_home}"\n'
+                    f'DATA_DIR="$HOME/.local/share/ualo"\n'
+                    f'BIN_DIR="$HOME/.local/bin"\n'
+                    f"{snippet}\n"
+                )
+                for _ in range(2):
+                    res = subprocess.run(
+                        ["bash", "-euo", "pipefail", "-c", script],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+                self.assertIn(
+                    expected_exec.format(home=fake_home),
+                    autostart.read_text(encoding="utf-8"),
+                )
 
 
 if __name__ == "__main__":
