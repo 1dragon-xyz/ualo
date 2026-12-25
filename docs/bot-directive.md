@@ -1,6 +1,6 @@
 # Stakeholder & Issue-Reply Bot Directive — Ualo
 
-Use this prompt strictly when drafting replies to GitHub Issues, discussions, or community comments for **Ualo** (always staged through Outbox approval before posting).
+Use this prompt strictly when drafting replies to GitHub Issues, discussions, or community comments for **Ualo** (always gated by interactive maintainer `APPROVE` — Two-Wall Safety — before posting).
 
 ---
 

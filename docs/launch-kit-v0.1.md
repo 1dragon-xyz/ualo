@@ -1,7 +1,7 @@
-# Ualo `v0.1.0` — Public Launch & Wave-B Growth Packet (Playbook `v3.1`)
+# Ualo `v0.1.0` — Public Launch & Wave-B Growth Packet (Playbook `v3.4`)
 
-> **Posture & Launch Tier:** **Active (`M1 -> Direct Public M3 -> M4/M5`)** · **`Public Launch`** — dogfooded daily on Ubuntu Wayland; publishing `v0.1.0` directly to GitHub (`github.com/1dragon-xyz/ualo`) with locked **`Ualo` Option `C`** optical logo, Brand-Safe `<h1>` social cards (`Hook A`), and `G5` audio-first promo media ready to fire at `T-0`.
-> **Quarantine Rule:** Wave A (GitHub repo/push/release) and Wave B (`1dragon.xyz` card sync, Ubuntu VN community share, X/LinkedIn posts) execute ONLY after explicit interactive owner chat `APPROVE` (Outbox retired).
+> **Posture & Launch Tier:** **Active (`M1 -> Direct Public M3 -> M4/M5`)** · **`Public Launch`** — dogfooded daily on Ubuntu Wayland; flipping existing private repo `github.com/1dragon-xyz/ualo` to public and releasing `v0.1.0` with locked **`Ualo` Option `C`** optical logo, Brand-Safe `<h1>` social cards (`Hook A`), and `G5` audio-first promo media ready to fire at `T-0`.
+> **Two-Wall Safety Rule:** Wave A (flip `1dragon-xyz/ualo` private->public, push tag & publish release) and Wave B (`1dragon.xyz` card sync, Ubuntu VN community share, X/LinkedIn posts) execute ONLY after explicit interactive owner chat `APPROVE`; unattended timers stay strictly read-only/draft-only.
 
 ---
 
@@ -42,16 +42,16 @@ All launch media rendered locally (`$0` cloud SaaS, zero `ffmpeg zoompan` static
 
 | Window | Channel | Target Audience | Media Attached | Copy Ref | Gate / Owner Action |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`T-0` (Wave A)** | GitHub `1dragon-xyz/ualo` + Release `v0.1.0` | Ubuntu/Linux devs searching GitHub (`ubuntu`, `zalo`, `wayland`, `linux`, `pipewire`, `gtk3`) | `github-social-1280x640.png` + `ualo-v0.1.0-demo.gif` | §4A | Outbox `ualo-v0.1.0-github` |
-| **`T-0` (Wave B-1)** | `1dragon.xyz` Hub (`#05` portfolio card) | Studio visitors & GitHub profile traffic | `og-image-1200x630.png` -> `/previews/ualo.png` | §4E | `blocked_until: live_url` -> stage `1dragon-website-ualo-card` |
-| **`T-0` (Wave B-2)** | Ubuntu / Linux Vietnam communities (Facebook Ubuntu VN / Linux VN, Reddit `r/vozforums` / `r/linux`) | Vietnamese daily Ubuntu users stuck on Windows VM / browser Zalo | `ualo-v0.1.0-demo.mp4` (or `.gif`) + GitHub link | §4B | Owner manual post after `live_url` (or Outbox approval) |
-| **`T+4h` (Wave B-3)** | X (`@1dragon_xyz`) | Indie hackers / Linux desktop users | `ualo-v0.1.0-demo.mp4` + `x-card-1200x628.png` (link in reply) | §4C | Stage / approve after `live_url` |
-| **`T+24h` (Wave B-4)** | LinkedIn (`/in/anhdhnguyen`) | Vietnamese engineering & PM peers | `linkedin-card-1200x627.png` (or `.mp4`) | §4D | Stage / approve after `live_url` |
+| **`T-0` (Wave A)** | GitHub `1dragon-xyz/ualo` + Release `v0.1.0` | Ubuntu/Linux devs searching GitHub (`ubuntu`, `zalo`, `wayland`, `linux`, `pipewire`, `gtk3`) | `github-social-1280x640.png` + `ualo-v0.1.0-demo.gif` | §4A | Interactive owner chat `APPROVE` (flip `1dragon-xyz/ualo` private->public + push/release `v0.1.0`) |
+| **`T-0` (Wave B-1)** | `1dragon.xyz` Hub (`#05` portfolio card) | Studio visitors & GitHub profile traffic | `og-image-1200x630.png` -> `/previews/ualo.png` | §4E | `blocked_until: live_url` -> interactive owner chat `APPROVE` (`1dragon.xyz` card sync) |
+| **`T-0` (Wave B-2)** | Ubuntu / Linux Vietnam communities (Facebook Ubuntu VN / Linux VN, Reddit `r/vozforums` / `r/linux`) | Vietnamese daily Ubuntu users stuck on Windows VM / browser Zalo | `ualo-v0.1.0-demo.mp4` (or `.gif`) + GitHub link | §4B | Owner manual post after `live_url` (interactive chat `APPROVE`) |
+| **`T+4h` (Wave B-3)** | X (`@1dragon_xyz`) | Indie hackers / Linux desktop users | `ualo-v0.1.0-demo.mp4` + `x-card-1200x628.png` (link in reply) | §4C | Interactive owner chat `APPROVE` after `live_url` |
+| **`T+24h` (Wave B-4)** | LinkedIn (`/in/anhdhnguyen`) | Vietnamese engineering & PM peers | `linkedin-card-1200x627.png` (or `.mp4`) | §4D | Interactive owner chat `APPROVE` after `live_url` |
 | **`T+48h`** | GitHub Issues triage + first blocker patch (`v0.1.1` if needed) | Early adopters reporting Ubuntu 22.04/24.04/X11 quirks | `ualo --self-test` output | [bot-directive.md](./bot-directive.md) | Automated `48h` wakeup via `ship_gate.py register-release` |
 
 ---
 
-## 4. Ready-to-Stage Copy (Lived-Friction, Natural VN & EN)
+## 4. Ready-to-Approve Copy (Lived-Friction, Natural VN & EN)
 
 ### A. GitHub `v0.1.0` Release Notes (Wave A)
 ```markdown
@@ -168,7 +168,7 @@ Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays
 
 | Window | Version | Channel | Reach | Attempts | Confirmed Completions | Issues / Feedback | Decision |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Day 0 (Wave A)** | `v0.1.0` | GitHub `1dragon-xyz/ualo` | `0` | `0` | `0` | `0` | Publish via Outbox `ualo-v0.1.0-github` |
+| **Day 0 (Wave A)** | `v0.1.0` | GitHub `1dragon-xyz/ualo` | `0` | `0` | `0` | `0` | Flip public & publish via interactive owner chat `APPROVE` |
 | **Day 0 (Wave B)** | `v0.1.0` | `1dragon.xyz` + Ubuntu VN + X + LinkedIn | `0` | `0` | `0` | `0` | Fire immediately after `live_url` confirms |
 | **48h Check** | `v0.1.0` | GitHub + Ubuntu VN share | `unknown` | `unknown` | `unknown` | `[check]` | Fix broken install/README blocker immediately |
 | **7d Check** | `v0.1.0` | GitHub Issues + replies | `unknown` | `unknown` | `unknown` | `[count]` | Triage #1 Ubuntu distro/Wayland issue into `v0.1.1` |

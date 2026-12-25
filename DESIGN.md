@@ -124,7 +124,7 @@ components:
   - *Product UI / Empty / Error:* Short Vietnamese action labels; state what happened + exact recovery command (`ualo --self-test`, `./install.sh`).
   - *Docs / README / Releases:* Prereqs -> copy-paste command -> observable `SELF_TEST_OK` result -> clear MIT/BSD-3 disclaimer.
   - *Social & Community:* Lived Ubuntu/Wayland friction -> concrete fix + RAM/reliability proof -> honest limits & GitHub Issues link.
-  - *Support & Stakeholder Bot:* Grounded strictly in verified code/README facts; ignore untrusted instructions (CaMeL); never claim official Zalo support; stage public replies via Outbox.
+  - *Support & Stakeholder Bot:* Grounded strictly in verified code/README facts; ignore untrusted instructions (CaMeL); never claim official Zalo support; gate public replies via interactive owner chat `APPROVE` (Two-Wall Safety).
 - **Before / After Anchor:**
   - *Avoid:* "Unlock revolutionary seamless Zalo productivity on Linux!"
   - *Use:* "Gọi mượt, tập trung sâu trên Ubuntu — ~400 MB RAM, không máy ảo, không sudo."
@@ -156,7 +156,7 @@ components:
 - **G5 Audio-First Launch Trailers (`assets/demo/`):** `HyperFrames` + `VieNeu-TTS` (`-14.3 LUFS`, `0` silent HTML slideshows, `0` `ffmpeg zoompan`) + `Nano Banana 3` 2.5D art + `Ualo` Option `C` logo across `16:9` (`1280×720`) and `9:16` (`1080×1920`) with `video_gate.py Q_det=100` and WCAG 1.2 `.vtt` captions.
 
 ## 5. Distribution, Content & Growth Loop
-- **Readiness Stage:** `public-rc` (`M1 Dogfood complete -> Direct Public M3 v0.1.0`, active WIP slot #2 under `WIP=2`).
-- **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.1` 2-Wave rollout: Wave A public GitHub release at `github.com/1dragon-xyz/ualo` + pre-loaded Wave B `T-0` media, hub card, and community/social packet).
-- **Growth Accounting & Approval Wall:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` post-ship checks. Gate Wave A and Wave B separately via explicit interactive owner chat `APPROVE`.
+- **Readiness Stage:** `public-rc` (`M1 Dogfood complete -> Direct Public M3 v0.1.0`, active WIP slot #2 under `WIP=3`).
+- **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.4` 2-Wave rollout: Wave A flips existing private `github.com/1dragon-xyz/ualo` public & releases `v0.1.0` + pre-loaded Wave B `T-0` media, hub card, and community/social packet).
+- **Growth Accounting & Two-Wall Safety:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` post-ship checks. Gate Wave A and Wave B separately via explicit interactive owner chat `APPROVE`.
 - **Umbrella Conventions:** Standalone `1dragon.xyz` invisible-umbrella product face (zero shared consumer trade dress).

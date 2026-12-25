@@ -1,8 +1,8 @@
-# Ualo `v0.1.0` — Product-to-Launch & Evolution Checklist (Playbook `v3.1`)
+# Ualo `v0.1.0` — Product-to-Launch & Evolution Checklist (Playbook `v3.4`)
 
-> Instantiated from `SHIP_PLAYBOOK_TEMPLATE.md` (`v3.1`, `2026-12-23`).
+> Instantiated from `SHIP_PLAYBOOK_TEMPLATE.md` (`v3.4`, `2026-12-25`).
 > **Rebrand Lock:** Renamed `UZalo` -> **`Ualo`** (drops `"Zalo"` trademark substring completely from product name, desktop files, CLI, logos, and `<h1>` headlines; keeps honest compatibility phrasing `"for Zalo on Ubuntu"`).
-> **Operating Law:** Automate all Two-Way Doors and deferred checkpoints; gate the founder strictly on `G0`, `G1`, `G2` (2-Wave Launch), and explicit interactive chat `APPROVE`.
+> **Operating Law:** Automate all Two-Way Doors and deferred checkpoints; gate the founder strictly on `G0`, `G1`, `G2` (2-Wave Launch), and explicit interactive chat `APPROVE` (Two-Wall Safety).
 
 ---
 
@@ -10,15 +10,15 @@
 
 | Field | Instantiated Value |
 | :--- | :--- |
-| **Product & Repo** | `Ualo` *(remote at Wave A: `https://github.com/1dragon-xyz/ualo`)* · Target `v0.1.0` |
+| **Product & Repo** | `Ualo` *(existing private repo `https://github.com/1dragon-xyz/ualo` — flips private->public at Wave A)* · Target `v0.1.0` |
 | **Archetype / `surfaces`** | `linux-desktop` (`Ubuntu Wayland/X11`, GTK 3 + WebKit2GTK 4.1 + extracted Desktop AppDir + CLI `ualo`) |
-| **Opt-In `capabilities`** | `public_distribution` *(no `store_package`, `mor_billing`, `multi_tenant_saas`, `ai_native`, or `ml_weights` in `v0.1.0`)* |
+| **Opt-In `capabilities` & `security_tier`** | `public_distribution` *(no `store_package`, `mor_billing`, `multi_tenant_saas`, `ai_native`, or `ml_weights` in `v0.1.0`)* · **`security_tier: S1`** ([SECURITY.md](../SECURITY.md) + `.security-audit/context.md`, verified via `os/security_gate.py`) |
 | **Brand Mode, Posture & Launch Tier** | `invisible-umbrella` · **`Active (Direct Public M1 -> M3 -> M4/M5)`** · **`Public Launch`** *(owner locked: daily dogfood complete; skip private `M2` canary wait and pre-load Wave-B public GTM packet for `T-0`)* |
 | **Auto-Monitored Trigger** | `ship_gate.py register-release --repo uzalo --version v0.1.0 --posture active` (`48h / 7d / 14d` post-ship checkpoints) |
 | **Taste & DX Trunk** | [DESIGN.md](../DESIGN.md) (YAML frontmatter `designmd lint` `0/0` + 5-layer Brand-to-Growth trunk) + [GLOSSARY.md](../GLOSSARY.md) |
 | **Build & Parity Contract** | `version_files`: `uzalo/__init__.py` (`0.1.0`) · `test_cmd`: `python3 -m unittest discover -s tests -v` · `build_cmd`: `bash -n install.sh uninstall.sh` · `artifact_glob`: `N/A` (source repo + SHA-256 verified upstream AppImage fetched at `./install.sh`) |
 | **Custom Backwards RATS** | See §0.1 below (5 executable invariants guarding Ualo's Ubuntu wedge) |
-| **Support & Approval Wall** | Single channel: GitHub Issues (`https://github.com/1dragon-xyz/ualo/issues` once Wave A is live) · Wave-A (code/release) and Wave-B (marketing/hub/social) execute separately only after explicit interactive owner chat `APPROVE` |
+| **Support & Two-Wall Safety** | Single channel: GitHub Issues (`https://github.com/1dragon-xyz/ualo/issues` once Wave A flips public) · Wave-A (private->public visibility flip & release) and Wave-B (marketing/hub/social) execute separately only after explicit interactive owner chat `APPROVE`; unattended timers strictly read-only/draft-only |
 
 ### 0.1 Custom Backwards RATS (Executable Unfair-Wedge Invariants)
 
@@ -35,22 +35,22 @@
 ## `G0` — Structural Kill, Policy & Scope Gate (`<= 6` Human Items)
 
 - [x] **1. Lived Friction & Competitor Wedge:** Documented in [README.md](../README.md) (Windows VM 4–8 GB RAM, Wine audio breakage, browser no-call limit, `zca-js` ban risk, raw AppImage Wayland/tray bugs) and proven via daily dogfood commits (`60df518`, `23f3c26`).
-- [x] **2. Platform, Trademark, ToS & License Clearance:** MIT ([LICENSE](../LICENSE)) for Ualo wrapper/scripts/patches/icons; upstream `VN-Linux-Family/zalo-for-linux` (`BSD 3-Clause`) fetched at install time with SHA-256 pin (never redistributed in repo); renamed `UZalo` -> **`Ualo`** (zero `"Zalo"` in brand name or `<h1>` headlines; honest descriptive `"for Zalo on Ubuntu"` subtitle); Quiet Slate + 2-bar acoustic wave `U` mark (`#475569 -> #0F172A`, `#2DD4BF`/`#0D9488`) distinct from Zalo `#0068FF` and Ubuntu `#E95420`; zero telemetry ([PRIVACY.md](../PRIVACY.md)).
+- [x] **2. Platform, Trademark, ToS & Lean Legal Clearance:** MIT ([LICENSE](../LICENSE)) for Ualo wrapper/scripts/patches/icons; upstream `VN-Linux-Family/zalo-for-linux` (`BSD 3-Clause`) fetched at install time with SHA-256 pin (never redistributed in repo); renamed `UZalo` -> **`Ualo`** (zero `"Zalo"` in brand name or `<h1>` headlines; honest descriptive `"for Zalo on Ubuntu"` subtitle); Quiet Slate + 2-bar acoustic wave `U` mark (`#475569 -> #0F172A`, `#2DD4BF`/`#0D9488`) distinct from Zalo `#0068FF` and Ubuntu `#E95420`; zero telemetry ([PRIVACY.md](../PRIVACY.md)); zero-file `legal.traits.json` dormancy (non-commercial OSS firewall) verified by `os/legal_gate.py offline` (`0` errors).
 - [x] **3. MoR & Spend Ceilings:** `N/A` for `v0.1.0` (`$0` cloud/API spend, no billing or paid tier).
 - [x] **4. 4-Bucket Assumption Audit & `DO NOT BUILD` Kill List *(owner locked)*:**
-  - **Known:** Owner dogfooded daily on Ubuntu Wayland (`~380–560 MB` RAM), `30/30` automated tests pass, zero-`sudo` install + legacy `~/.config/uzalo` -> `~/.config/ualo` migration + uninstall verified in isolated profile.
+  - **Known:** Owner dogfooded daily on Ubuntu Wayland (`~380–560 MB` RAM), `33/33` automated tests pass, zero-`sudo` install + legacy `~/.config/uzalo` -> `~/.config/ualo` migration + uninstall verified in isolated profile.
   - **Assumed:** External Ubuntu 22.04/24.04 users can run `./install.sh` and reach working chat/calls unaided; public GitHub release + Ubuntu Vietnam outreach will surface real edge-case bugs faster than a closed canary.
   - **Missing:** Final `Ualo` Option `C` re-rendered `16:9` + `9:16` videos pending completion from Video Studio spin-off (tracked in `G1` Item 5 / Wave B).
   - **Conflicting:** Legacy `"UZalo"` & `"Chính chủ 100%"` wording risked trademark confusion — eliminated globally by `UZalo -> Ualo` rebrand and Brand-Safe `<h1>` firewall (`gate0.py q_det=100`).
   - **Falsifiable `14d/30d` Hypotheses:**
     1. *H1 (Public setup friction):* External Ubuntu users installing from GitHub `v0.1.0` reach working chat/calls via `./install.sh` with zero unrecoverable setup failures reported in the first `48h / 7d`.
     2. *H2 (Real feedback signal):* Public release + Wave-B community distribution generates actionable Ubuntu/Zalo feedback (confirmed completions, bug reports, or feature pulls) within 14 days to guide `v0.1.1+`.
-  - **`DO NOT BUILD` Kill List (protects `WIP=2`):**
+  - **`DO NOT BUILD` Kill List (protects `WIP=3`):**
     - No Windows/macOS builds or cross-distro packaging (Flatpak/Snap/AUR/PPA) before real public Ubuntu demand appears.
     - No custom Zalo protocol reverse-engineering, message automation, or bot features.
     - No multi-account workspace / Pro license / payment plumbing before `M4` retention + WTP signal.
     - No local LLM / AI chat summarizer bundled into Ualo.
-- [x] **5. Maintenance Posture & Launch Tier Locked *(owner locked)*:** **`Active (Direct Public M1 -> M3 -> M4/M5)`** + **`Public Launch`** — publish `v0.1.0` directly to GitHub (`github.com/1dragon-xyz/ualo`) to collect public user feedback, with pre-loaded **Wave-B** rendered launch media, Brand-Safe social cards, channel runbook, and `1dragon.xyz` card ready to fire at `T-0`, plus automated `48h / 7d / 14d` post-ship checkpoints.
+- [x] **5. Maintenance Posture & Launch Tier Locked *(owner locked)*:** **`Active (Direct Public M1 -> M3 -> M4/M5)`** + **`Public Launch`** — flip existing private repo `github.com/1dragon-xyz/ualo` to public and publish `v0.1.0` directly to collect public user feedback, with pre-loaded **Wave-B** rendered launch media, Brand-Safe social cards, channel runbook, and `1dragon.xyz` card ready to fire at `T-0`, plus automated `48h / 7d / 14d` post-ship checkpoints.
 
 ---
 
@@ -61,31 +61,35 @@
 - [x] **3. Master Optical SVG (4 Variants) & Brand-Safe Social Cards:** Locked **`Ualo` Option `C`** 4-variant SVGs ([mark-display.svg](../assets/brand/mark-display.svg), [mark-micro.svg](../assets/brand/mark-micro.svg), [mark-symbolic.svg](../assets/brand/mark-symbolic.svg), [mark-unread.svg](../assets/brand/mark-unread.svg), `q_det=100`, `pass^3`) + Brand-Safe basalt social cards (`Hook A`, real `2×` cropped GTK UI, `q_det=100`, `design-gate assets` -> `4/4 PASS, 0 FAIL, 0 SKIP`).
 - [x] **4. Deterministic Visual & Taste Sweep + 4-Signal Eval:** Passed `designmd lint`, `gate0.py logo --strict-variants`, `gate0.py marketing`, `design-gate check`, `design-gate assets`, and Ubuntu Dock multi-persona panel (`74.5/100` #1 Option `C`).
 - [x] **5. 9-Surface Launch Kit, Rendered Launch Media & Bot Guardrails (`Public Launch`):**
-  - [PRIVACY.md](../PRIVACY.md) (1:1 with code), [docs/bot-directive.md](./bot-directive.md) (5 CaMeL/honesty/Outbox guardrails + 3 regression tests), and [docs/launch-kit-v0.1.md](./launch-kit-v0.1.md) (Wave-B channel matrix, ready-to-ship `1dragon.xyz` card spec, verified GitHub Issues feedback CTA, baseline counts).
+  - [PRIVACY.md](../PRIVACY.md) (1:1 with code), [docs/bot-directive.md](./bot-directive.md) (5 CaMeL/honesty/escalation/approval-wall guardrails + 3 regression tests), and [docs/launch-kit-v0.1.md](./launch-kit-v0.1.md) (Wave-B channel matrix, ready-to-ship `1dragon.xyz` card spec, verified GitHub Issues feedback CTA, baseline counts).
   - **Rendered Launch Media (`G5` Audio-First `16:9` + `9:16`):** Synced into `assets/demo/` (`HyperFrames` + `VieNeu-TTS` `-14.3 LUFS` + `Nano Banana 3` + `Ualo` Option `C` logo + WCAG 1.2 `.vtt`).
 
 ---
 
 ## 3. Automated Build, Quality, Security & Release Pipeline (Zero Human Gating)
 
-- [x] `.github/workflows/ci.yml` and `.github/workflows/release.yml` installed with 40-char SHA-pinned Actions, `permissions: contents: read`, `bash -n install.sh uninstall.sh`, `xvfb-run` GTK/PyGObject `unittest`, `scripts/release-gate.py`, Sigstore attestation, and `--draft --verify-tag`.
+- [x] `.github/workflows/ci.yml` and `.github/workflows/release.yml` installed with 40-char SHA-pinned Actions, `permissions: contents: read`, `bash -n install.sh uninstall.sh`, `xvfb-run` GTK/PyGObject `unittest` (`33/33`), `scripts/release-gate.py`, Sigstore attestation, and `--draft --verify-tag`.
 - [x] `scripts/release-gate.py` installed verbatim from `release-kit`.
 - [x] `python3 scripts/release-gate.py --repo . --archetype linux-desktop --tag v0.1.0` verified green (`0` failures).
+- [x] **`v3.2` Lean Legal Gate (`os/legal_gate.py`):** Offline gate (`python3 /home/anhdhnguyen/code/onedragon/os/legal_gate.py offline --repo .`) verified green (`LEGAL_GATE_OK: []`, `0` errors — runtime freshness, egress-vs-`PRIVACY.md`, zero-file trait dormancy, copyleft & trademark scan); post-flip `ship_gate.py check-policy-url` wired into `G2` Item 3 alongside `templates/legal/TAKEDOWN_RUNBOOK.md`.
+- [ ] **`v3.3` Living Security Spine (`security_tier: S1`):** [SECURITY.md](../SECURITY.md) + `.security-audit/context.md` installed and passing `python3 /home/anhdhnguyen/code/onedragon/os/security_gate.py --repo .` (`C1`, `C3`–`C6` green).
+- [ ] **`v3.4` Hybrid 4-Tier Cross-Model Split Critic (`ADR-051`):** Run bare read-only Split Critic pass before `G2` (`S1` standard diffs -> `gemini-4-carbon` `Medium`; crown-jewel / security diffs routed by `os/security_gate.py` -> `claude-opus-5-6` `effort: medium`, explicit `[SAME-FAMILY FALLBACK]` banner only on Claude outage/quota) after all deterministic gates pass.
 
 ---
 
 ## `G2` — Release Candidate, 2-Wave Launch & Interactive Approval Gate (`<= 6` Human Items)
 
-- [ ] **1. Green Tier-2 Receipt on Exact Clean `HEAD` (`dirty=0`):** Verified right after the final `Ualo` RC commit via `ship_gate.py check --repo . --tag v0.1.0` (`0` failures, `0` drift).
+- [ ] **1. Green Tier-2 Receipt on Exact Clean `HEAD` (`dirty=0`) + `ADR-051` Split Critic:** Verified right after the final `Ualo` RC commit via `ship_gate.py check --repo . --tag v0.1.0` (`33/33` tests, `release-gate.py`, `os/legal_gate.py` offline, `os/security_gate.py` `S1`, `design-gate`, `0` failures, `0` drift) plus completed `ADR-051` Hybrid 4-Tier Cross-Model Split Critic pass.
 - [x] **2. Clean-Profile & Legacy Migration Smoke Check Signed Off:** Isolated `./install.sh` (migrating legacy `~/.config/uzalo` -> `~/.config/ualo`, SHA-256 verify, 9 Option `C` icons, symbolic icon, 13 `Ualo` runtime patches, `0700` dirs, `ualo --version` -> `Ualo 0.1.0`) and `./uninstall.sh --purge` (`ZaloData` preserved) verified; owner signed off daily Ubuntu Wayland dogfooding.
-- [x] **3. 2-Minute Rollback Path Confirmed:**
+- [x] **3. 2-Minute Rollback, Post-Flip Policy-URL Probe & 15-Min Takedown SOP Confirmed:**
   - User side: `./uninstall.sh` removes launcher/CLI/icons cleanly while keeping `~/.config/ZaloData` safe (`./uninstall.sh --purge` removes Ualo state).
   - Upstream AppImage pin rollback: revert `APPIMAGE_URL` + `EXPECTED_SHA256` in `install.sh` and `uzalo/config.py`, commit `v0.1.1`, re-run `ship_gate.py check`.
   - GitHub release rollback: delete/unpublish GitHub Release `v0.1.0` or push revert commit if broken.
-- [ ] **4. Wave A — Code & Public GitHub Release (Chat-`APPROVE`-Gated):** On explicit owner approval: create public repo `1dragon-xyz/ualo`, configure `origin`, push `master` + tag `v0.1.0`, set social preview, and review/publish Draft GitHub Release `v0.1.0` with `Ualo` `G5` promo media & release notes.
+  - Post-flip Policy-URL probe & Takedown SOP (`v3.2`): immediately after Wave A flips `1dragon-xyz/ualo` public, run `ship_gate.py check-policy-url --url https://github.com/1dragon-xyz/ualo/blob/master/PRIVACY.md` (rejects HTTP-200 soft-404s); keep `onedragon/templates/legal/TAKEDOWN_RUNBOOK.md` ready for `<= 15 min` manual de-brand/unpublish under explicit interactive owner chat `APPROVE`.
+- [ ] **4. Wave A — Code & Public GitHub Release (Interactive Chat-`APPROVE`-Gated):** On explicit owner approval (Two-Wall Safety): push `master` + tag `v0.1.0` to existing private repo `1dragon-xyz/ualo`, flip visibility `private -> public`, verify live `PRIVACY.md` via `ship_gate.py check-policy-url`, set social preview, and review/publish Draft GitHub Release `v0.1.0` with `Ualo` `G5` promo media & release notes.
 - [ ] **5. Wave B — `T-0` Go-Live Marketing, Growth & Sales Packet (`Public Launch`):** Fully pre-loaded in [docs/launch-kit-v0.1.md](./launch-kit-v0.1.md) before `T-0`:
   - (a) `G5` `16:9` + `9:16` `Ualo` promo `.mp4` / `.gif` / `.vtt` + `4` Brand-Safe social PNG cards (`github-social`, `og-image`, `x-card`, `linkedin-card`).
   - (b) Ready-to-ship `1dragon.xyz` portfolio card (`#05` in `portfolio-hub/src/lib/portfolio-data.ts`, `blocked_until: live_url`) + verified GitHub Issues feedback CTA (`github.com/1dragon-xyz/ualo/issues`).
   - (c) Named `T-0` / `T+48h` channel distribution runbook + baseline counts (`observed: 1` owner dogfood, external `0`).
-  - (d) Channel-separated Wave-B posts approved interactively immediately after Wave A flips `https://github.com/1dragon-xyz/ualo` live.
+  - (d) Channel-separated Wave-B posts executed only after explicit interactive owner chat `APPROVE` (Two-Wall Safety) immediately after Wave A flips `https://github.com/1dragon-xyz/ualo` public.
 - [ ] **6. Register Automated Post-Ship Watchers (Zero Memory):** Run `ship_gate.py register-release --repo uzalo --version v0.1.0 --posture active` immediately after Wave A goes live (`48h / 7d / 14d` post-ship checkpoints).

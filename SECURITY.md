@@ -1,0 +1,18 @@
+# Security Policy & Vulnerability Disclosure
+
+## Reporting a Vulnerability
+Please report security issues privately via **GitHub Private Vulnerability Reporting** (`https://github.com/1dragon-xyz/ualo/security/advisories/new`) or **`security@1dragon.xyz`** before public disclosure. Include reproduction steps, affected version/commit, and impact.
+
+**Never attach Zalo session files, cookies, tokens, `~/.config/ZaloData/`, or private chat exports** to vulnerability reports or public issues.
+
+## Non-Commercial Open-Source Boundary
+This repository is maintained as a free, open-source project supplied outside a commercial activity under the [MIT License](./LICENSE) (`AS IS`, no SLA, no paid-only security patches). Commercial downstream integrators are responsible for their own regulatory compliance and vulnerability management.
+
+## Security Boundaries (`Tier: S1`)
+Ualo is an unofficial Ubuntu desktop wrapper for Zalo (`chat.zalo.me` and the open-source Linux Desktop AppImage). Its security model enforces the following concrete boundaries:
+
+- **Zero `sudo` / User-Local Execution:** `./install.sh`, `./uninstall.sh`, and the `ualo` runtime operate strictly within the current user's `$HOME` (`~/.local/bin`, `~/.local/share/ualo`, `~/.config/ualo`, `~/.cache/ualo`) and never require root privileges.
+- **SHA-256-Pinned Upstream AppImage:** `install.sh` and `uzalo/config.py` pin the upstream `VN-Linux-Family/zalo-for-linux` Desktop AppImage (`Zalo-26.12.10+ZaDark-26.3-e4dba2b-x86_64.AppImage`) to its exact `SHA-256` digest (`2ddbd6f1496c24ce7fef37fde6c1b2bfde5c21bcf426fdec4cb4c63f29d0c79e`) and verify it with `sha256sum -c` before extraction.
+- **Private Local Permissions (`0700` / `0600`):** Ualo creates `~/.config/ualo`, `~/.local/share/ualo`, `~/.cache/ualo`, and `~/.local/share/ualo/desktop` with `0700` permissions and writes `settings.json` and `attention-inbox.json` atomically with `0600` permissions.
+- **Original Zalo Sessions Only & Domain Allowlist:** Ualo never scrapes credentials or emulates private Zalo APIs; login, messaging, and calls run strictly inside original Zalo sessions. Web Lite Mode enforces `ALLOWED_ZALO_DOMAINS` (`zalo.me`, `zaloapp.com`, `zdn.vn`, `zadn.vn`) in `uzalo/config.py`, and routes external links (`http`/`https` only) to the system default browser.
+- **Zero Telemetry:** Per [PRIVACY.md](./PRIVACY.md), Ualo collects or transmits zero analytics, crash reports, message contents, or PII.
