@@ -1218,6 +1218,7 @@ function createAttentionController(options = {}) {
 		let consecutiveFailedRebuilds = 0;
 		let trayCheckTick = 0;
 		let pendingUnlockTimer = null;
+		let watcherWasUnavailable = false;
 		const REBUILD_COOLDOWN_MS = 30000;
 		const BACKOFF_COOLDOWN_MS = 300000;
 
@@ -1226,7 +1227,7 @@ function createAttentionController(options = {}) {
 			if (trayCheckInFlight) return;
 			const cooldown = consecutiveFailedRebuilds >= 5 ? BACKOFF_COOLDOWN_MS : REBUILD_COOLDOWN_MS;
 			const nowMs = nowFn() * 1000;
-			if (!forceRebuild && lastRebuildAt > 0 && nowMs - lastRebuildAt < cooldown) {
+			if (!forceRebuild && !watcherWasUnavailable && lastRebuildAt > 0 && nowMs - lastRebuildAt < cooldown) {
 				return;
 			}
 			trayCheckInFlight = true;
@@ -1234,24 +1235,31 @@ function createAttentionController(options = {}) {
 				{ pid: targetPid, execFileFn, platform },
 				({ watcherAvailable, registered }) => {
 					trayCheckInFlight = false;
-					if (!watcherAvailable) return;
-					if (registered && !forceRebuild) {
+					if (!watcherAvailable) {
+						watcherWasUnavailable = true;
+						consecutiveFailedRebuilds = 0;
+						return;
+					}
+					const watcherRestored = watcherWasUnavailable;
+					watcherWasUnavailable = false;
+					if (registered && !forceRebuild && !watcherRestored) {
 						consecutiveFailedRebuilds = 0;
 						return;
 					}
 					const curMs = nowFn() * 1000;
-					if (!forceRebuild && lastRebuildAt > 0 && curMs - lastRebuildAt < cooldown) {
+					if (!forceRebuild && !watcherRestored && lastRebuildAt > 0 && curMs - lastRebuildAt < cooldown) {
 						return;
 					}
 					lastRebuildAt = curMs;
+					const effectiveReason = watcherRestored && !forceRebuild ? "watcher-restored" : reason;
 					let ok = false;
 					try {
-						ok = Boolean(rebuildTray(reason));
+						ok = Boolean(rebuildTray(effectiveReason));
 					} catch (_) {
 						ok = false;
 					}
 					if (ok) {
-						consecutiveFailedRebuilds += 1;
+						consecutiveFailedRebuilds = watcherRestored ? 0 : consecutiveFailedRebuilds + 1;
 					}
 				}
 			);
@@ -1306,7 +1314,7 @@ function createAttentionController(options = {}) {
 					if (typeof onTrayMenuChanged === "function") onTrayMenuChanged();
 				}
 				trayCheckTick += 1;
-				if (trayCheckTick % 4 === 0) {
+				if (watcherWasUnavailable || trayCheckTick % 2 === 0) {
 					verifyAndHealTray("dbus-missing", false);
 				}
 				const nowDate = new Date();
@@ -1337,6 +1345,7 @@ function createAttentionController(options = {}) {
 			} catch (_) {}
 		}, 5000);
 		if (typeof timer.unref === "function") timer.unref();
+		return { verifyAndHealTray };
 	}
 
 	const api = {

@@ -242,6 +242,34 @@ _TRAY_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
     ),
 )
 
+_TRAY_HOST_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        "let available = false;\nlet timer = null;",
+        "const LIVE_REPROBE_TIMEOUT_MS = 500;\n"
+        "const LIVE_REPROBE_COOLDOWN_MS = 500;\n"
+        "let available = false;\n"
+        "let timer = null;\n"
+        "let lastLiveProbeAt = 0;",
+    ),
+    (
+        "function isAvailable() {\n\treturn available;\n}",
+        "function isAvailable() {\n"
+        '\tif (!available && process.platform === "linux") {\n'
+        "\t\tconst now = Date.now();\n"
+        "\t\tif (now - lastLiveProbeAt >= LIVE_REPROBE_COOLDOWN_MS) {\n"
+        "\t\t\tlastLiveProbeAt = now;\n"
+        "\t\t\ttry {\n"
+        '\t\t\t\tavailable = parse(execFileSync("gdbus", DBUS_ARGS, { timeout: LIVE_REPROBE_TIMEOUT_MS }));\n'
+        "\t\t\t} catch (_) {\n"
+        "\t\t\t\tavailable = false;\n"
+        "\t\t\t}\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\treturn available;\n"
+        "}",
+    ),
+)
+
 _INCOMING_AUX_CONSTS = """const _AUX_TITLES = new Set([
 \t"Shared Worker",
 \t"SQLite",
@@ -1004,6 +1032,13 @@ def patch_tray_badge_js(source: str) -> tuple[str, bool]:
     )
 
 
+def patch_tray_host_js(source: str) -> tuple[str, bool]:
+    """Re-probe StatusNotifierWatcher synchronously when cached false (e.g. right after GNOME unlock)."""
+    return _apply_exact_replacements(
+        source, _TRAY_HOST_PAIRS, "build/plugins/tray-host/index.js"
+    )
+
+
 def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
     """Apply Attention policy to incoming/missed calls, calm popup focus, and OS notifications."""
     updated = source
@@ -1310,6 +1345,9 @@ def apply_desktop_runtime_patches(appdir: Path = DESKTOP_APPDIR_PATH) -> list[st
                     ),
                     "build/plugins/tray-badge/index.js": _wrap_text_transform(
                         patch_tray_badge_js
+                    ),
+                    "build/plugins/tray-host/index.js": _wrap_text_transform(
+                        patch_tray_host_js
                     ),
                     "build/plugins/zcall/incoming.js": _wrap_text_transform(
                         patch_zcall_incoming_js

@@ -61,6 +61,7 @@ from uzalo.desktop_patches import (
     patch_main_dist_js,
     patch_preload_render_js,
     patch_tray_badge_js,
+    patch_tray_host_js,
     patch_tray_menu_js,
     patch_tray_menu_locale_json,
     patch_zcall_binary_setup_timeout,
@@ -1096,24 +1097,41 @@ class CoreHelpersTest(unittest.TestCase):
 
             const pm = new EventEmitter();
             const rebuildReasons = [];
+            let watcherUp = true;
+            let pidMap = {{ ':1.1094': 219521, ':1.2818': 281340 }};
+            const dynamicExecMock = (cmd, args, opts, cb) =>
+              makeExecMock(pidMap, watcherUp)(cmd, args, opts, cb);
             const ctrl = createAttentionController({{
               settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
               inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
               platform: 'linux',
               pid: 281340,
               powerUnlockDelayMs: 20,
-              execFileFn: makeExecMock({{ ':1.1094': 219521 }}, true)
+              execFileFn: dynamicExecMock
             }});
-            ctrl.register({{
+            const reg = ctrl.register({{
               powerMonitor: pm,
               rebuildTray: (reason) => {{
                 rebuildReasons.push(reason);
                 return true;
               }}
             }});
+            // Simulate Linux screen lock (StatusNotifierWatcher vanishes) then unlock (returns)
+            reg.verifyAndHealTray('dbus-missing', false);
+            assert.deepStrictEqual(rebuildReasons, []);
+            watcherUp = false;
+            reg.verifyAndHealTray('dbus-missing', false);
+            assert.deepStrictEqual(rebuildReasons, []);
+            watcherUp = true;
+            reg.verifyAndHealTray('dbus-missing', false);
+            assert.deepStrictEqual(rebuildReasons, ['watcher-restored']);
+            // Subsequent healthy poll must not loop rebuilds
+            reg.verifyAndHealTray('dbus-missing', false);
+            assert.deepStrictEqual(rebuildReasons, ['watcher-restored']);
+
             pm.emit('unlock-screen');
             setTimeout(() => {{
-              assert.deepStrictEqual(rebuildReasons, ['unlock-screen']);
+              assert.deepStrictEqual(rebuildReasons, ['watcher-restored', 'unlock-screen']);
               const labels = ctrl.getTrayMenuItems({{}}).map((it) => it.label || '');
               assert.ok(labels.every((lbl) => !lbl.includes('&')), 'Tray labels must avoid bare & mnemonics');
               process.exit(0);
@@ -1123,6 +1141,119 @@ class CoreHelpersTest(unittest.TestCase):
                 [node_bin, "-e", driver], capture_output=True, text=True, check=False
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_patch_tray_host_js_reprobes_stale_false_and_is_idempotent(self) -> None:
+        sample = (
+            '"use strict";\n'
+            'const { execFile, execFileSync } = require("child_process");\n'
+            'const WATCHER = "org.kde.StatusNotifierWatcher";\n'
+            'const DBUS_ARGS = ["call", "--session", WATCHER];\n'
+            'const TIMEOUT_MS = 3e3;\n'
+            'const RECHECK_MS = 6e4;\n'
+            'let available = false;\n'
+            'let timer = null;\n'
+            'function parse(out) {\n'
+            '\treturn /\\btrue\\b/.test(String(out));\n'
+            '}\n'
+            'function init() {\n'
+            '\tif (process.platform !== "linux") {\n'
+            '\t\tavailable = true;\n'
+            '\t\treturn available;\n'
+            '\t}\n'
+            '\ttry {\n'
+            '\t\tavailable = parse(execFileSync("gdbus", DBUS_ARGS, { timeout: TIMEOUT_MS }));\n'
+            '\t} catch (_) {\n'
+            '\t\tavailable = false;\n'
+            '\t}\n'
+            '\tif (!timer) {\n'
+            '\t\ttimer = setInterval(() => {\n'
+            '\t\t\texecFile("gdbus", DBUS_ARGS, { timeout: TIMEOUT_MS }, (err, out) => {\n'
+            '\t\t\t\tavailable = !err && parse(out);\n'
+            '\t\t\t});\n'
+            '\t\t}, RECHECK_MS);\n'
+            '\t\ttimer.unref();\n'
+            '\t}\n'
+            '\treturn available;\n'
+            '}\n'
+            'function isAvailable() {\n'
+            '\treturn available;\n'
+            '}\n'
+            'module.exports = {\n'
+            '\tinit,\n'
+            '\tisAvailable\n'
+            '};\n'
+        )
+        patched, changed = patch_tray_host_js(sample)
+        self.assertTrue(changed)
+        self.assertIn("LIVE_REPROBE_TIMEOUT_MS", patched)
+        self.assertFalse(patch_tray_host_js(patched)[1])
+
+        node_bin = shutil.which("node")
+        if not node_bin:
+            return
+        driver = f"""
+        const assert = require('assert');
+        const vm = require('vm');
+        let intervalFn = null;
+        let syncResult = '(true,)';
+        let asyncResult = '(false,)';
+        let syncCalls = 0;
+        let fakeNow = 10000;
+        const origNow = Date.now;
+        Date.now = () => fakeNow;
+        const mod = {{ exports: {{}} }};
+        const sandbox = {{
+          module: mod,
+          exports: mod.exports,
+          process: {{ platform: 'linux' }},
+          Date,
+          setInterval: (fn) => {{
+            intervalFn = fn;
+            return {{ unref() {{}} }};
+          }},
+          require: (name) => {{
+            if (name === 'child_process') {{
+              return {{
+                execFileSync: () => {{
+                  syncCalls += 1;
+                  return syncResult;
+                }},
+                execFile: (_cmd, _args, _opts, cb) => cb(null, asyncResult)
+              }};
+            }}
+            throw new Error('unexpected require: ' + name);
+          }}
+        }};
+        vm.runInNewContext({json.dumps(patched)}, sandbox);
+        const host = mod.exports;
+
+        // Startup: watcher present -> available=true, no extra sync re-probes
+        assert.strictEqual(host.init(), true);
+        assert.strictEqual(syncCalls, 1);
+        assert.strictEqual(host.isAvailable(), true);
+        assert.strictEqual(syncCalls, 1);
+
+        // Screen locked: 60s poll caches available=false
+        intervalFn();
+        // Screen unlocked: isAvailable() re-probes synchronously and flips back to true
+        syncResult = '(true,)';
+        assert.strictEqual(host.isAvailable(), true);
+        assert.strictEqual(syncCalls, 2);
+
+        // Stock GNOME (no tray host): stays false and respects 500ms cooldown
+        intervalFn();
+        syncResult = '(false,)';
+        fakeNow += 1000;
+        assert.strictEqual(host.isAvailable(), false);
+        assert.strictEqual(syncCalls, 3);
+        assert.strictEqual(host.isAvailable(), false);
+        assert.strictEqual(syncCalls, 3);
+        Date.now = origNow;
+        """
+        proc = subprocess.run(
+            [node_bin, "-e", driver], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
     def test_quit_running_instance_queries_uzalo_and_zalo_scopes(self) -> None:
         recorded_cmds: list[list[str]] = []
