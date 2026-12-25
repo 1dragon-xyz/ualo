@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import stat
 import struct
@@ -20,6 +21,7 @@ from uzalo.app import (
     _apply_mode_cli,
     _apply_snooze_cli,
     _decide_web_navigation_action,
+    _launch_desktop_mode,
     _quit_running_instance,
     _resolve_desktop_launch,
     _spawn_detached,
@@ -71,6 +73,7 @@ from uzalo.desktop_patches import (
     patch_zcall_window_js,
 )
 from uzalo.injected import build_bridge_js
+from uzalo.telemetry import record_feature_event
 from uzalo.ui_attention import run_attention_ui_smoke_test
 
 
@@ -2255,6 +2258,286 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
                     expected_exec.format(home=fake_home),
                     autostart.read_text(encoding="utf-8"),
                 )
+
+    def test_telemetry_recording_permissions_26_week_cap_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "ualo-state"
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("APP_NO_TELEMETRY", None)
+                self.assertTrue(record_feature_event("desktop_launch", state_dir=state_dir))
+                self.assertTrue(record_feature_event("desktop_launch", state_dir=state_dir))
+                self.assertTrue(
+                    record_feature_event("zcall_outgoing", kind="timeouts", state_dir=state_dir)
+                )
+                # Invalid feature IDs or kinds fail closed without mutating stored counters
+                self.assertFalse(record_feature_event("../escape", state_dir=state_dir))
+                self.assertFalse(record_feature_event("BAD_UPPER", state_dir=state_dir))
+                self.assertFalse(record_feature_event("desktop_launch", kind="clicks", state_dir=state_dir))
+
+                telem_path = state_dir / "telemetry.json"
+                self.assertTrue(telem_path.is_file())
+                self.assertEqual(stat.S_IMODE(telem_path.stat().st_mode), 0o600)
+                data = json.loads(telem_path.read_text(encoding="utf-8"))
+                self.assertEqual(data["schema"], "dragon.telemetry.v1")
+                self.assertEqual(data["repo"], "ualo")
+                self.assertEqual(data["source"], "local_counters")
+                self.assertEqual(len(data["weeks"]), 1)
+                wk_obj = next(iter(data["weeks"].values()))
+                self.assertEqual(wk_obj["version"], f"v{__version__}")
+                self.assertEqual(wk_obj["active_users"], 1)
+                self.assertEqual(wk_obj["features"]["desktop_launch"]["uses"], 2)
+                self.assertEqual(wk_obj["features"]["zcall_outgoing"]["timeouts"], 1)
+
+                # Seed 28 historical ISO weeks and verify rolling 26-week cap evicts oldest
+                seeded_weeks = {
+                    f"2025-W{w:02d}": {"version": "v0.1.0", "active_users": 1, "features": {}}
+                    for w in range(1, 29)
+                }
+                telem_path.write_text(
+                    json.dumps({"schema": "dragon.telemetry.v1", "repo": "ualo", "weeks": seeded_weeks}),
+                    encoding="utf-8",
+                )
+                self.assertTrue(record_feature_event("app_quit", state_dir=state_dir))
+                capped = json.loads(telem_path.read_text(encoding="utf-8"))
+                self.assertEqual(len(capped["weeks"]), 26)
+                self.assertNotIn("2025-W01", capped["weeks"])
+                self.assertNotIn("2025-W03", capped["weeks"])
+                self.assertIn("2025-W04", capped["weeks"])
+
+    def test_telemetry_respects_app_no_telemetry_and_fail_open_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            disabled_dir = Path(tmp) / "disabled"
+            with mock.patch.dict(os.environ, {"APP_NO_TELEMETRY": "1"}, clear=False):
+                self.assertFalse(record_feature_event("desktop_launch", state_dir=disabled_dir))
+                self.assertFalse((disabled_dir / "telemetry.json").exists())
+
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("APP_NO_TELEMETRY", None)
+                state_dir = Path(tmp) / "recover"
+                state_dir.mkdir(parents=True)
+                telem_path = state_dir / "telemetry.json"
+
+                for corrupt_payload in (b"{bad json", b"\xff\xfe\x00", b"[1, 2, 3]"):
+                    telem_path.write_bytes(corrupt_payload)
+                    self.assertTrue(record_feature_event("app_quit", state_dir=state_dir))
+                    self.assertEqual(stat.S_IMODE(telem_path.stat().st_mode), 0o600)
+                    recovered = json.loads(telem_path.read_text(encoding="utf-8"))
+                    self.assertEqual(recovered["schema"], "dragon.telemetry.v1")
+                    wk_obj = next(iter(recovered["weeks"].values()))
+                    self.assertEqual(wk_obj["features"]["app_quit"]["uses"], 1)
+
+                # Non-integer counter field resets cleanly instead of crashing
+                wk_key = next(iter(recovered["weeks"].keys()))
+                telem_path.write_text(
+                    json.dumps({"weeks": {wk_key: {"features": {"app_quit": {"uses": "corrupt"}}}}}),
+                    encoding="utf-8",
+                )
+                self.assertTrue(record_feature_event("app_quit", state_dir=state_dir))
+                repaired = json.loads(telem_path.read_text(encoding="utf-8"))
+                self.assertEqual(repaired["weeks"][wk_key]["features"]["app_quit"]["uses"], 1)
+
+                # Fail-open on IO error (regular file passed as state_dir)
+                blocker_file = Path(tmp) / "not-a-dir"
+                blocker_file.write_text("x", encoding="utf-8")
+                self.assertFalse(record_feature_event("app_quit", state_dir=blocker_file))
+
+    def test_features_json_registry_and_cli_lifecycle_telemetry(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        reg_path = repo_root / "features.json"
+        self.assertTrue(reg_path.is_file())
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+        self.assertEqual(reg["schema"], "dragon.features.v1")
+        self.assertEqual(reg["posture"], "active")
+        feats = reg["features"]
+        for fid in ("desktop_launch", "web_lite_mode", "notifications", "zcall_outgoing", "app_quit"):
+            self.assertEqual(feats[fid]["criticality"], "core")
+        for fid in ("uninstall", "tray_recovery", "autostart_migration", "self_test"):
+            self.assertEqual(feats[fid]["criticality"], "vital_rare")
+        for fid in ("chrome_backup_mode", "attention_settings_ui", "focus_dark_toggles"):
+            self.assertEqual(feats[fid]["criticality"], "optional")
+        for fid, meta in feats.items():
+            for rel_p in meta["paths"]:
+                self.assertTrue(
+                    (repo_root / rel_p).exists(),
+                    msg=f"features.json path missing for {fid}: {rel_p}",
+                )
+
+        # Verify CLI & desktop launch hooks emit expected telemetry events
+        with (
+            mock.patch("uzalo.app.record_feature_event") as rec_mock,
+            mock.patch("uzalo.app._quit_running_instance", return_value=0),
+            mock.patch("uzalo.app._apply_mode_cli", return_value=0),
+            mock.patch("uzalo.app._resolve_desktop_launch", return_value=(Path("/tmp/AppRun"), {})),
+            mock.patch("uzalo.app._spawn_detached"),
+        ):
+            self.assertEqual(app_main(["--quit"]), 0)
+            self.assertEqual(app_main(["--mode", "calm"]), 0)
+            self.assertEqual(_launch_desktop_mode(detach=True), 0)
+            recorded = [(c.args, c.kwargs) for c in rec_mock.call_args_list]
+            self.assertEqual(
+                recorded,
+                [
+                    (("app_quit",), {}),
+                    (("attention_settings_ui",), {}),
+                    (("desktop_launch",), {}),
+                ],
+            )
+
+        with (
+            mock.patch("uzalo.app.record_feature_event") as rec_err_mock,
+            mock.patch("uzalo.app._resolve_desktop_launch", return_value=None),
+        ):
+            self.assertEqual(_launch_desktop_mode(detach=True), 1)
+            rec_err_mock.assert_called_once_with("desktop_launch", kind="errors")
+
+    def test_runtime_desktop_telemetry_hooks_via_node(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+        js_path = Path(__file__).resolve().parent.parent / "uzalo" / "runtime" / "uzalo_attention.js"
+        window_sample = (
+            'const CLOSE_DELAY_MS = 1500;\n'
+            'const incoming = require("./incoming");\n'
+            '// Closing the incoming notice without answering declines the call.\n'
+            'incoming.setOnUserClose(() => send({ action: "reject" }));\n'
+            'let closeTimer = null;\n'
+            'async function onEngineMessage(m) {\n'
+            '\tif (m.type === "state") {\n'
+            '\t\tif (m.phase === "incoming") {\n'
+            '\t\t\t// The Rust engine has already applied the missing-device policy.\n'
+            '\t\t\tlastState = m;\n'
+            '\t\t\tif (!incoming.isOpen()) camStartOff = false;\n'
+            '\t\t\tincoming.show(m, ASSETS_DIR);\n'
+            '\t\t\treturn;\n'
+            '\t\t}\n'
+            '\t\tif (incoming.isOpen()) {\n'
+            '\t\t\tincoming.close();\n'
+            '\t\t\t// Missed or declined before answering: nothing else to show.\n'
+            '\t\t\tif (m.phase === "ended") {\n'
+            '\t\t\t\tlastState = null;\n'
+            '\t\t\t\tcamStartOff = false;\n'
+            '\t\t\t\treturn;\n'
+            '\t\t\t}\n'
+            '\t\t}\n'
+            '\t\tlastState = m;\n'
+            '\t\tw.setTitle("Zalo Call - " + (m.name || "Zalo"));\n'
+            '\t} else if (m.type === "close") {\n'
+            '\t\tcamStartOff = false;\n'
+            '\t\tif (incoming.isOpen()) incoming.close();\n'
+            '\t\tpushState({\n'
+            '\t\t\t...lastState,\n'
+            '\t\t\tphase: "ended",\n'
+            '\t\t\tstatusCode: m.statusCode || "ended",\n'
+            '\t\t\tstatusParams: m.statusParams || {}\n'
+            '\t\t});\n'
+            '\t\tcloseTimer = setTimeout(() => {\n'
+            '\t\t\tlastState = null;\n'
+            '\t\t\tif (win && !win.isDestroyed()) win.destroy();\n'
+            '\t\t}, CLOSE_DELAY_MS);\n'
+            '\t}\n'
+            '}\n'
+            'function registerHandlers() {\n'
+            '\tipcMain.on("zcall-incoming-answer", (event, opts) => {\n'
+            '\t\tif (!isIncomingPage(event)) return;\n'
+            '\t});\n'
+            '\tipcMain.on("zcall-ui-action", (event, action) => {\n'
+            '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {}\n'
+            '\t});\n'
+            '}\n'
+        )
+        patched_win, _ = patch_zcall_window_js(window_sample)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            telem_path = Path(tmp) / "state" / "telemetry.json"
+            driver = f"""
+            const assert = require('assert');
+            const fs = require('fs');
+            const vm = require('vm');
+            const {{ EventEmitter }} = require('events');
+            const {{ createAttentionController }} = require({json.dumps(str(js_path))});
+
+            const telemPath = {json.dumps(str(telem_path))};
+            // Corrupt file recovers cleanly
+            fs.mkdirSync(require('path').dirname(telemPath), {{ recursive: true }});
+            fs.writeFileSync(telemPath, '{{broken json', 'utf8');
+
+            let clock = Date.UTC(2026, 11, 26, 5, 0, 0) / 1000;
+            const appEmitter = new EventEmitter();
+            let rebuildOk = true;
+            const ctrl = createAttentionController({{
+              settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
+              inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
+              telemetryPath: telemPath,
+              platform: 'linux',
+              pid: 4242,
+              nowFn: () => clock,
+              execFileFn: (_c, args, _o, cb) => {{
+                const method = args[args.indexOf('--method') + 1];
+                if (method === 'org.freedesktop.DBus.Properties.Get') return cb(null, "(<[':1.9@/StatusNotifierItem']>,)");
+                return cb(null, '(uint32 9999,)');
+              }}
+            }});
+            const reg = ctrl.register({{
+              app: appEmitter,
+              rebuildTray: () => rebuildOk
+            }});
+            // Tray recovery success + failure
+            reg.verifyAndHealTray('dbus-missing', true);
+            rebuildOk = false;
+            reg.verifyAndHealTray('dbus-missing', true);
+            // Notification + quit
+            ctrl.handleV2Notification({{ title: 'Lan', body: 'Hi', tag: '123' }});
+            appEmitter.emit('before-quit');
+
+            // Outgoing zcall uses + timeout + error
+            const winCtx = {{
+              ASSETS_DIR: '/tmp/assets', lastState: null, camStartOff: false,
+              win: {{ isDestroyed: () => false, setTitle: () => {{}}, destroy: () => {{}} }},
+              w: {{ setTitle: () => {{}} }},
+              global: {{ __uzaloAttention: ctrl }},
+              setTimeout: () => 1, clearTimeout: () => {{}},
+              ensureWindow: () => winCtx.win, pushState: (st) => {{ winCtx.lastState = st; }},
+              enterVideoMode: () => {{}}, send: () => {{}}, isIncomingPage: () => true,
+              ipcMain: {{ on: () => {{}} }},
+              require: (m) => m === './incoming' ? {{
+                setOnUserClose: () => {{}}, isOpen: () => false, show: () => {{}}, close: () => {{}},
+                notifyMissed: () => {{}}, notifyOutgoingFailure: () => {{}},
+              }} : {{ createStore: () => ({{}}) }},
+            }};
+            vm.runInNewContext({json.dumps(patched_win)}, winCtx);
+            (async () => {{
+              await winCtx.onEngineMessage({{ type: 'state', phase: 'outgoing', name: 'An' }});
+              await winCtx.onEngineMessage({{ type: 'close', statusCode: 'recipientUnreachable' }});
+              await winCtx.onEngineMessage({{ type: 'state', phase: 'outgoing', name: 'An' }});
+              await winCtx.onEngineMessage({{ type: 'close', statusCode: 'serverUnreachable' }});
+
+              const data = JSON.parse(fs.readFileSync(telemPath, 'utf8'));
+              assert.strictEqual(data.schema, 'dragon.telemetry.v1');
+              assert.strictEqual(data.repo, 'ualo');
+              const mode = fs.statSync(telemPath).mode & 0o777;
+              assert.strictEqual(mode, 0o600);
+              const f = data.weeks['2026-W52'].features;
+              assert.strictEqual(f.tray_recovery.uses, 1);
+              assert.strictEqual(f.tray_recovery.errors, 1);
+              assert.strictEqual(f.notifications.uses, 1);
+              assert.strictEqual(f.app_quit.uses, 1);
+              assert.strictEqual(f.zcall_outgoing.uses, 2);
+              assert.strictEqual(f.zcall_outgoing.timeouts, 1);
+              assert.strictEqual(f.zcall_outgoing.errors, 1);
+
+              // APP_NO_TELEMETRY=1 disables writes
+              process.env.APP_NO_TELEMETRY = '1';
+              assert.strictEqual(ctrl.recordTelemetry('notifications', 'uses'), false);
+              const after = JSON.parse(fs.readFileSync(telemPath, 'utf8'));
+              assert.strictEqual(after.weeks['2026-W52'].features.notifications.uses, 1);
+            }})().catch((e) => {{ console.error(e); process.exit(1); }});
+            """
+            env = os.environ.copy()
+            env.pop("APP_NO_TELEMETRY", None)
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False, env=env
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@ from uzalo.config import (
     parse_unread_count,
     resolve_unique_download_path,
 )
+from uzalo.telemetry import record_feature_event
 
 
 def _configure_env_before_webkit(self_test: bool = False) -> None:
@@ -224,12 +225,14 @@ def _launch_desktop_mode(
     """Launch the call-enabled Ualo Desktop Linux engine."""
     resolved = _resolve_desktop_launch()
     if resolved is None:
+        record_feature_event("desktop_launch", kind="errors")
         print(
             "Không tìm thấy bộ gọi điện Ualo Desktop. Hãy chạy ./install.sh trong thư mục mã nguồn để tải về.",
             file=sys.stderr,
         )
         return 1
 
+    record_feature_event("desktop_launch")
     exe_path, extra_env = resolved
     cmd = [str(exe_path), "--no-sandbox"]
     if minimized:
@@ -255,12 +258,14 @@ def _launch_chrome_mode(detach: bool = False) -> int:
         or shutil.which("chromium-browser")
     )
     if not chrome_bin:
+        record_feature_event("chrome_backup_mode", kind="errors")
         print(
             "Không tìm thấy google-chrome-stable hoặc chromium trên hệ thống.",
             file=sys.stderr,
         )
         return 1
 
+    record_feature_event("chrome_backup_mode")
     _, data_dir, _ = ensure_app_dirs()
     profile_dir = data_dir / "chrome-profile"
     profile_dir.mkdir(parents=True, exist_ok=True)
@@ -482,12 +487,14 @@ def _run_self_test() -> int:
         ), f"Desktop engine is not executable: {DESKTOP_APPIMAGE_PATH}"
 
     if not result["ok"]:
+        record_feature_event("self_test", kind="errors")
         print(
             f"SELF_TEST_FAIL: title={result['title']!r} error={result['error']!r}",
             file=sys.stderr,
         )
         return 1
 
+    record_feature_event("self_test")
     print(
         f"SELF_TEST_OK title={result['title']!r} desktop_engine_installed={desktop_engine_installed}"
     )
@@ -557,6 +564,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
         def do_startup(self) -> None:
             Gtk.Application.do_startup(self)
+            record_feature_event("web_lite_mode")
             ensure_app_dirs()
             self.settings_store = SettingsStore()
             self.attention = AttentionEngine(self.settings_store, InboxStore())
@@ -889,6 +897,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._refresh_attention_ui()
             digest = self.attention.check_due_digest()
             if digest is not None:
+                record_feature_event("break_time_digest")
                 def _on_digest_activate() -> None:
                     pending_items = self.attention.inbox_store.list_items(
                         include_dismissed=False
@@ -935,6 +944,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
         def set_focus_mode(self, enabled: bool) -> None:
             self.settings.focus_mode = enabled
             self.settings_store.save()
+            record_feature_event("focus_dark_toggles")
             self._sync_ui_toggles()
             self._push_js_state(update_theme=False)
 
@@ -943,6 +953,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 return
             self.settings.dark_mode = enabled
             self.settings_store.save()
+            record_feature_event("focus_dark_toggles")
             self._apply_gtk_theme()
             self._sync_ui_toggles()
             self._push_js_state(update_theme=True)
@@ -1008,6 +1019,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._force_quitting = True
             self._capture_window_size()
             self.settings_store.save()
+            record_feature_event("app_quit")
             _publish_unity_badge(0, wait=True)
             self.quit()
 
@@ -1121,11 +1133,13 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self, extra_args: list[str] | None = None
         ) -> None:
             if _resolve_desktop_launch() is not None:
+                record_feature_event("zcall_outgoing")
                 _launch_desktop_mode(detach=True, extra_args=extra_args)
                 self._send_notification(
                     APP_NAME, "Đang mở Ualo (Chế độ Gọi Điện & Video)..."
                 )
             else:
+                record_feature_event("zcall_outgoing", kind="errors")
                 dialog = Gtk.MessageDialog(
                     transient_for=self.window,
                     flags=Gtk.DialogFlags.MODAL,
@@ -1170,6 +1184,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 self._update_unread_state(str(data.get("title") or ""))
             elif msg_type == "notify":
                 if not self.window.is_active():
+                    record_feature_event("notifications")
                     raw_title = str(data.get("title") or APP_NAME)
                     raw_tag = str(data.get("tag") or "")
                     notif_key = str(data.get("key") or raw_tag or raw_title)
@@ -1564,16 +1579,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.mode is not None:
+        record_feature_event("attention_settings_ui")
         return _apply_mode_cli(args.mode)
     if args.snooze is not None:
+        record_feature_event("attention_settings_ui")
         return _apply_snooze_cli(args.snooze)
     if args.glance or args.settings:
+        record_feature_event("attention_settings_ui")
         from uzalo.ui_attention import run_attention_ui
 
         return run_attention_ui(initial_tab="settings")
     if args.chrome:
         return _launch_chrome_mode(detach=False)
     if args.quit:
+        record_feature_event("app_quit")
         return _quit_running_instance()
     if args.self_test:
         return _run_self_test()

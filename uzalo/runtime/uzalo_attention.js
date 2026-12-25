@@ -31,6 +31,9 @@ const DEFAULT_ATTENTION = Object.freeze({
 });
 const DISMISSED_TTL_SEC = 24 * 3600;
 const MAX_INBOX_ITEMS = 50;
+const TELEMETRY_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const TELEMETRY_KINDS = new Set(["uses", "errors", "timeouts", "aborts", "exposures"]);
+const TELEMETRY_MAX_WEEKS = 26;
 const SOUND_FILES = [
 	"/usr/share/sounds/Yaru/stereo/message-new-instant.oga",
 	"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
@@ -194,6 +197,15 @@ function formatClock(epochSec) {
 	return `${hh}:${mm}`;
 }
 
+function isoWeekKeyUtc(date) {
+	const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+	const day = d.getUTCDay() || 7;
+	d.setUTCDate(d.getUTCDate() + 4 - day);
+	const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+	const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+	return `${d.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
 function atomicWriteJson(filePath, payload) {
 	const dir = path.dirname(filePath);
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -333,6 +345,14 @@ function createAttentionController(options = {}) {
 	const homeDir = options.homeDir || os.homedir();
 	const settingsPath = options.settingsPath || path.join(homeDir, ".config", "ualo", "settings.json");
 	const inboxPath = options.inboxPath || path.join(homeDir, ".local", "share", "ualo", "attention-inbox.json");
+	const telemetryPath = options.telemetryPath || (
+		options.homeDir
+			? path.join(options.homeDir, ".local", "state", "ualo", "telemetry.json")
+			: options.inboxPath
+				? path.join(path.dirname(options.inboxPath), "telemetry.json")
+				: path.join(homeDir, ".local", "state", "ualo", "telemetry.json")
+	);
+	const telemetryVersion = typeof options.version === "string" && options.version ? options.version : "v0.1.0";
 	const nowFn = typeof options.nowFn === "function" ? options.nowFn : () => Date.now() / 1000;
 	const execFileFn = typeof options.execFileFn === "function" ? options.execFileFn : defaultSoundExecutor;
 	const spawnFn = typeof options.spawnFn === "function" ? options.spawnFn : spawn;
@@ -905,8 +925,55 @@ function createAttentionController(options = {}) {
 		};
 	}
 
+	function recordTelemetry(featureId, kind = "uses") {
+		if (process.env.APP_NO_TELEMETRY === "1" || !TELEMETRY_KINDS.has(kind) || !TELEMETRY_ID_RE.test(String(featureId || ""))) {
+			return false;
+		}
+		try {
+			const nowDate = new Date(Math.floor(nowFn() * 1000));
+			const wkKey = isoWeekKeyUtc(nowDate);
+			const ts = nowDate.toISOString();
+			let raw = {};
+			try {
+				if (fs.existsSync(telemetryPath)) {
+					const parsed = JSON.parse(fs.readFileSync(telemetryPath, "utf8"));
+					if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) raw = parsed;
+				}
+			} catch (_) {
+				raw = {};
+			}
+			const weeks = raw.weeks && typeof raw.weeks === "object" && !Array.isArray(raw.weeks) ? raw.weeks : {};
+			const wk = weeks[wkKey] && typeof weeks[wkKey] === "object" && !Array.isArray(weeks[wkKey]) ? weeks[wkKey] : {};
+			const feats = wk.features && typeof wk.features === "object" && !Array.isArray(wk.features) ? wk.features : {};
+			const rec = feats[featureId] && typeof feats[featureId] === "object" && !Array.isArray(feats[featureId])
+				? feats[featureId]
+				: { uses: 0, errors: 0, timeouts: 0, aborts: 0 };
+			const prev = typeof rec[kind] === "number" && Number.isFinite(rec[kind]) ? Math.trunc(rec[kind]) : 0;
+			rec[kind] = prev + 1;
+			rec.distinct_users = 1;
+			rec.last_used_at = ts;
+			feats[featureId] = rec;
+			weeks[wkKey] = { version: telemetryVersion, active_users: 1, features: feats };
+			const sortedWks = Object.keys(weeks).sort();
+			for (const oldKey of sortedWks.slice(0, Math.max(0, sortedWks.length - TELEMETRY_MAX_WEEKS))) {
+				delete weeks[oldKey];
+			}
+			atomicWriteJson(telemetryPath, {
+				schema: "dragon.telemetry.v1",
+				repo: "ualo",
+				source: "local_counters",
+				updated_at: ts,
+				weeks
+			});
+			return true;
+		} catch (_) {
+			return false;
+		}
+	}
+
 	function handleMessageNotification({ title, body = "", tag = "", icon = null, silent = false, onNativeClick = null } = {}) {
 		const decision = evaluateMessage({ title, body, tag, silent });
+		recordTelemetry("notifications", "uses");
 		const cleanTag = String(tag || "").trim();
 		const handledInMain = showOsNotification({
 			key: cleanTag || decision.itemId,
@@ -932,6 +999,7 @@ function createAttentionController(options = {}) {
 
 	function handleMissedCallNotification({ state = {}, locale = "vi", icon = null } = {}) {
 		const decision = evaluateMissedCall(state);
+		recordTelemetry("notifications", "uses");
 		const caller = String((state && state.name) || (state && state.inviter) || (locale === "en" ? "Someone" : "Ai đó")).trim();
 		const isVideo = Boolean(state && state.video);
 		const title = locale === "en"
@@ -975,6 +1043,7 @@ function createAttentionController(options = {}) {
 		if (pending.length === 0) return null;
 
 		saveAttentionPatch({ last_digest_slot: slot });
+		recordTelemetry("break_time_digest", "uses");
 		const vipCount = pending.filter((it) => it.priority === "vip" || it.priority === "critical").length;
 		const missedCount = pending.filter((it) => it.kind === "missed_call").length;
 		const topNames = pending.slice(0, 3).map((it) => it.sender).filter(Boolean).join(", ");
@@ -1270,6 +1339,7 @@ function createAttentionController(options = {}) {
 					} catch (_) {
 						ok = false;
 					}
+					recordTelemetry("tray_recovery", ok ? "uses" : "errors");
 					if (ok) {
 						consecutiveFailedRebuilds = watcherRestored ? 0 : consecutiveFailedRebuilds + 1;
 					}
@@ -1305,6 +1375,9 @@ function createAttentionController(options = {}) {
 		if (app && typeof app.on === "function") {
 			app.on("browser-window-created", (_evt, win) => {
 				attachRendererGuard(win);
+			});
+			app.on("before-quit", () => {
+				recordTelemetry("app_quit", "uses");
 			});
 		}
 		if (BrowserWindow && typeof BrowserWindow.getAllWindows === "function") {
@@ -1378,6 +1451,7 @@ function createAttentionController(options = {}) {
 		handleV2Notification,
 		handleMissedCallNotification,
 		playNotifySound,
+		recordTelemetry,
 		checkDueDigest,
 		setMode,
 		snoozeMinutes,

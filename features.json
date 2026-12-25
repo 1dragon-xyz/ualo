@@ -1,0 +1,136 @@
+{
+  "schema": "dragon.features.v1",
+  "posture": "active",
+  "strict_registry": false,
+  "features": {
+    "desktop_launch": {
+      "criticality": "core",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "bin/ualo",
+        "uzalo/app.py",
+        "uzalo/config.py"
+      ]
+    },
+    "web_lite_mode": {
+      "criticality": "core",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/app.py",
+        "uzalo/injected.py"
+      ]
+    },
+    "notifications": {
+      "criticality": "core",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/attention.py",
+        "uzalo/runtime/uzalo_attention.js"
+      ]
+    },
+    "zcall_outgoing": {
+      "criticality": "core",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/desktop_patches.py"
+      ]
+    },
+    "app_quit": {
+      "criticality": "core",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/app.py"
+      ]
+    },
+    "uninstall": {
+      "criticality": "vital_rare",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uninstall.sh"
+      ]
+    },
+    "tray_recovery": {
+      "criticality": "vital_rare",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/runtime/uzalo_attention.js",
+        "uzalo/desktop_patches.py"
+      ]
+    },
+    "autostart_migration": {
+      "criticality": "vital_rare",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "install.sh"
+      ]
+    },
+    "self_test": {
+      "criticality": "vital_rare",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/app.py"
+      ]
+    },
+    "chrome_backup_mode": {
+      "criticality": "optional",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/app.py"
+      ]
+    },
+    "attention_settings_ui": {
+      "criticality": "optional",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/ui_attention.py"
+      ]
+    },
+    "break_time_digest": {
+      "criticality": "optional",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/attention.py",
+        "uzalo/runtime/uzalo_attention.js"
+      ]
+    },
+    "focus_dark_toggles": {
+      "criticality": "optional",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/injected.py",
+        "uzalo/app.py"
+      ]
+    },
+    "launcher_badge_sync": {
+      "criticality": "optional",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/desktop_patches.py",
+        "uzalo/app.py"
+      ]
+    },
+    "brand_icon_rebranding": {
+      "criticality": "optional",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/assets.py",
+        "assets/brand"
+      ]
+    }
+  }
+}

@@ -659,7 +659,7 @@ _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         "let closeTimer = null;",
-        "let closeTimer = null;\nlet incomingDismissedByUser = false;\nlet lastIncomingState = null;",
+        "let closeTimer = null;\nlet incomingDismissedByUser = false;\nlet lastIncomingState = null;\nlet outgoingTracked = false;",
     ),
     (
         '\t\tif (m.phase === "incoming") {\n'
@@ -705,6 +705,14 @@ _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         '\t\tw.setTitle("Zalo Call - " + (m.name || "Zalo"));',
+        '\t\tif (m.phase === "outgoing" && !outgoingTracked) {\n'
+        "\t\t\toutgoingTracked = true;\n"
+        '\t\t\tif (typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+        '\t\t\t\tglobal.__uzaloAttention.recordTelemetry("zcall_outgoing", "uses");\n'
+        "\t\t\t}\n"
+        '\t\t} else if (m.phase === "ended") {\n'
+        "\t\t\toutgoingTracked = false;\n"
+        "\t\t}\n"
         '\t\tw.setTitle("Ualo Call - " + (m.name || "Ualo"));',
     ),
     (
@@ -739,11 +747,17 @@ _ZCALL_WINDOW_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t\tlastState = null;\n"
         "\t\t\tif (win && !win.isDestroyed()) win.destroy();\n"
         "\t\t}, CLOSE_DELAY_MS);",
+        "\t\toutgoingTracked = false;\n"
         "\t\tconst prevState = lastState;\n"
         '\t\tconst closeCode = m.statusCode || "ended";\n'
         "\t\tconst isFailureClose = FAILURE_CLOSE_CODES.has(closeCode);\n"
-        '\t\tif (prevState && prevState.phase === "outgoing" && OUTGOING_ALERT_CODES.has(closeCode) && typeof incoming.notifyOutgoingFailure === "function") {\n'
-        "\t\t\tincoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR);\n"
+        '\t\tif (prevState && prevState.phase === "outgoing" && OUTGOING_ALERT_CODES.has(closeCode)) {\n'
+        '\t\t\tif (typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+        '\t\t\t\tglobal.__uzaloAttention.recordTelemetry("zcall_outgoing", closeCode === "recipientUnreachable" ? "timeouts" : "errors");\n'
+        "\t\t\t}\n"
+        '\t\t\tif (typeof incoming.notifyOutgoingFailure === "function") {\n'
+        "\t\t\t\tincoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR);\n"
+        "\t\t\t}\n"
         "\t\t}\n"
         "\t\tpushState({\n"
         "\t\t\t...lastState,\n"
@@ -1124,10 +1138,54 @@ def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
 
 
 def patch_zcall_window_js(source: str) -> tuple[str, bool]:
-    """Detect caller-cancelled incoming calls for missed-call alerts and brand window title."""
-    return _apply_exact_replacements(
-        source, _ZCALL_WINDOW_PAIRS, "build/plugins/zcall/window.js"
+    """Detect caller-cancelled incoming calls for missed-call alerts, track outgoing zcall telemetry, and brand window title."""
+    updated = source
+    if "let lastIncomingState = null;" in updated and "let outgoingTracked = false;" not in updated:
+        v8_pairs: tuple[tuple[str, str], ...] = (
+            (
+                "let closeTimer = null;\nlet incomingDismissedByUser = false;\nlet lastIncomingState = null;",
+                "let closeTimer = null;\nlet incomingDismissedByUser = false;\nlet lastIncomingState = null;\nlet outgoingTracked = false;",
+            ),
+            (
+                '\t\tw.setTitle("Ualo Call - " + (m.name || "Ualo"));',
+                '\t\tif (m.phase === "outgoing" && !outgoingTracked) {\n'
+                "\t\t\toutgoingTracked = true;\n"
+                '\t\t\tif (typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                '\t\t\t\tglobal.__uzaloAttention.recordTelemetry("zcall_outgoing", "uses");\n'
+                "\t\t\t}\n"
+                '\t\t} else if (m.phase === "ended") {\n'
+                "\t\t\toutgoingTracked = false;\n"
+                "\t\t}\n"
+                '\t\tw.setTitle("Ualo Call - " + (m.name || "Ualo"));',
+            ),
+            (
+                "\t\tconst prevState = lastState;\n"
+                '\t\tconst closeCode = m.statusCode || "ended";\n'
+                "\t\tconst isFailureClose = FAILURE_CLOSE_CODES.has(closeCode);\n"
+                '\t\tif (prevState && prevState.phase === "outgoing" && OUTGOING_ALERT_CODES.has(closeCode) && typeof incoming.notifyOutgoingFailure === "function") {\n'
+                "\t\t\tincoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR);\n"
+                "\t\t}\n",
+                "\t\toutgoingTracked = false;\n"
+                "\t\tconst prevState = lastState;\n"
+                '\t\tconst closeCode = m.statusCode || "ended";\n'
+                "\t\tconst isFailureClose = FAILURE_CLOSE_CODES.has(closeCode);\n"
+                '\t\tif (prevState && prevState.phase === "outgoing" && OUTGOING_ALERT_CODES.has(closeCode)) {\n'
+                '\t\t\tif (typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                '\t\t\t\tglobal.__uzaloAttention.recordTelemetry("zcall_outgoing", closeCode === "recipientUnreachable" ? "timeouts" : "errors");\n'
+                "\t\t\t}\n"
+                '\t\t\tif (typeof incoming.notifyOutgoingFailure === "function") {\n'
+                "\t\t\t\tincoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR);\n"
+                "\t\t\t}\n"
+                "\t\t}\n",
+            ),
+        )
+        if all(old in updated for old, _ in v8_pairs):
+            for old, new in v8_pairs:
+                updated = updated.replace(old, new, 1)
+    updated, _ = _apply_exact_replacements(
+        updated, _ZCALL_WINDOW_PAIRS, "build/plugins/zcall/window.js"
     )
+    return updated, updated != source
 
 
 def patch_main_dist_js(source: str) -> tuple[str, bool]:
