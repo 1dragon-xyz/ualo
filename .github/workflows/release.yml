@@ -14,15 +14,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-draft-release:
+  verify:
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install GTK/PyGObject, Xvfb & Node runtime
         run: |
@@ -43,6 +43,20 @@ jobs:
             /usr/bin/python3 scripts/release-gate.py --repo . --archetype linux-desktop
           fi
 
+  release:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
       - name: Package Source Archive & Checksums
         id: artifact
         env:
@@ -55,13 +69,11 @@ jobs:
           echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
 
       - name: Attest Build Provenance (Sigstore)
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: ${{ steps.artifact.outputs.archive }}
 
       - name: Create Draft GitHub Release (Manual Publish Required)
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}

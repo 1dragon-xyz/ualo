@@ -45,4 +45,4 @@ Running `ualo --self-test` checks your local icon, tray, notification, and WebKi
 
 **Ualo** is an independent, unofficial open-source project under the [MIT License](./LICENSE) and is not affiliated with, endorsed by, or sponsored by Zalo, VNG Corporation, or Canonical / Ubuntu.
 
-Privacy questions or security reports can be opened via [GitHub Issues](https://github.com/1dragon-xyz/ualo/issues).
+Privacy questions can be opened via [GitHub Issues](https://github.com/1dragon-xyz/ualo/issues). For security vulnerability reports, please follow the private disclosure process in [SECURITY.md](./SECURITY.md).

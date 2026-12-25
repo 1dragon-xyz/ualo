@@ -19,6 +19,7 @@ from uzalo import __version__
 from uzalo.app import (
     _apply_mode_cli,
     _apply_snooze_cli,
+    _decide_web_navigation_action,
     _quit_running_instance,
     _resolve_desktop_launch,
     _spawn_detached,
@@ -802,6 +803,7 @@ class CoreHelpersTest(unittest.TestCase):
             'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
             '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c}};\n'
             "function en(e,t=!1){if(e){e.show();}}\n"
+            'if("darwin"===process.platform)e.path="x";else if("linux"===process.platform)e.name="zalo",e.path=process.env.APPIMAGE||i.getPath("exe"),e.isHidden=!0;\n'
             'function w(){return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),_}\n'
             "const exp={onSuccessUpdate:function(){_.isVisible()||_.showInactive()}};\n"
             'switch(e.type){case"sendSignal":N.webContents.send("call-send-signal",e.command,e.data);break;}\n'
@@ -1098,9 +1100,12 @@ class CoreHelpersTest(unittest.TestCase):
             const pm = new EventEmitter();
             const rebuildReasons = [];
             let watcherUp = true;
+            let transientFail = false;
             let pidMap = {{ ':1.1094': 219521, ':1.2818': 281340 }};
-            const dynamicExecMock = (cmd, args, opts, cb) =>
-              makeExecMock(pidMap, watcherUp)(cmd, args, opts, cb);
+            const dynamicExecMock = (cmd, args, opts, cb) => {{
+              if (transientFail) return cb(new Error('Command timed out'), '', '');
+              return makeExecMock(pidMap, watcherUp)(cmd, args, opts, cb);
+            }};
             const ctrl = createAttentionController({{
               settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
               inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
@@ -1116,9 +1121,15 @@ class CoreHelpersTest(unittest.TestCase):
                 return true;
               }}
             }});
-            // Simulate Linux screen lock (StatusNotifierWatcher vanishes) then unlock (returns)
+            // Transient gdbus timeout must NOT falsely mark watcher gone or trigger rebuild
             reg.verifyAndHealTray('dbus-missing', false);
             assert.deepStrictEqual(rebuildReasons, []);
+            transientFail = true;
+            reg.verifyAndHealTray('dbus-missing', false);
+            transientFail = false;
+            reg.verifyAndHealTray('dbus-missing', false);
+            assert.deepStrictEqual(rebuildReasons, []);
+            // Simulate Linux screen lock (definite ServiceUnknown) then unlock (returns)
             watcherUp = false;
             reg.verifyAndHealTray('dbus-missing', false);
             assert.deepStrictEqual(rebuildReasons, []);
@@ -1248,6 +1259,37 @@ class CoreHelpersTest(unittest.TestCase):
         assert.strictEqual(syncCalls, 3);
         assert.strictEqual(host.isAvailable(), false);
         assert.strictEqual(syncCalls, 3);
+
+        // Timed-out probe (takes 500ms and throws): cooldown starts AFTER completion
+        fakeNow += 1000;
+        const origExec = sandbox.require;
+        let throwTimeout = true;
+        sandbox.require = (name) => {{
+          if (name === 'child_process') {{
+            return {{
+              execFileSync: () => {{
+                syncCalls += 1;
+                if (throwTimeout) {{
+                  fakeNow += 500;
+                  throw new Error('ETIMEDOUT');
+                }}
+                return syncResult;
+              }},
+              execFile: (_cmd, _args, _opts, cb) => cb(null, asyncResult)
+            }};
+          }}
+          return origExec(name);
+        }};
+        const mod2 = {{ exports: {{}} }};
+        const sb2 = {{ ...sandbox, module: mod2, exports: mod2.exports }};
+        vm.runInNewContext({json.dumps(patched)}, sb2);
+        const host2 = mod2.exports;
+        const beforeCalls = syncCalls;
+        assert.strictEqual(host2.isAvailable(), false);
+        assert.strictEqual(syncCalls, beforeCalls + 1);
+        // Immediate re-call right after a 500ms timeout MUST hit cooldown
+        assert.strictEqual(host2.isAvailable(), false);
+        assert.strictEqual(syncCalls, beforeCalls + 1);
         Date.now = origNow;
         """
         proc = subprocess.run(
@@ -1287,9 +1329,13 @@ class CoreHelpersTest(unittest.TestCase):
         shell_line = (
             "bash -c pgrep -f ~/.local/share/ualo/desktop/appdir/zalo --no-sandbox"
         )
+        other_zalo = "/opt/zalo/zalo --no-sandbox"
+        appimage_mount = "/tmp/.mount_ZaloABC/zalo --no-sandbox --hidden"
         for cmd in pkill_cmds:
             pattern = cmd[-1]
             self.assertIsNone(_re.search(pattern, shell_line), msg=f"unsafe pkill pattern: {pattern}")
+            self.assertIsNone(_re.search(pattern, other_zalo), msg=f"overbroad pkill pattern: {pattern}")
+        self.assertTrue(any(_re.search(cmd[-1], appimage_mount) for cmd in pkill_cmds))
 
     def test_runtime_persistent_notifications_and_thread_routing_node(self) -> None:
         node_bin = shutil.which("node")
@@ -1813,6 +1859,7 @@ class CoreHelpersTest(unittest.TestCase):
             'u.on("close",()=>{Ni.has(c)&&(Oi.sendIpcToRenderer(wi.ON_CLOSE,Pi(c,a)),Li(Ci,Di,Ni,c))}),'
             '((e,t,n,r,i,o)=>{n.set(r,i),o&&(e.set(o,r),t.set(r,o))})(Ci,Di,Ni,c,u,a),u.show(),c}};\n'
             "function en(e,t=!1){if(e){e.show();}}\n"
+            'if("darwin"===process.platform)e.path="x";else if("linux"===process.platform)e.name="zalo",e.path=process.env.APPIMAGE||i.getPath("exe"),e.isHidden=!0;\n'
             'function w(){return c.zsymb(15,"0aaJYS",["create notiWin","olRJAQ"]),_}\n'
             "const exp={onSuccessUpdate:function(){_.isVisible()||_.showInactive()}};\n"
             'function dispatch(e){switch(e.type){case"sendSignal":N.webContents.send("call-send-signal",e.command,e.data);break;}}\n'
@@ -1955,16 +2002,50 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
+    def test_web_navigation_policy_denies_scripted_offlist_and_allows_zalo(self) -> None:
+        # Positive legitimate-use cases
+        self.assertEqual(
+            _decide_web_navigation_action("https://chat.zalo.me/", is_user_gesture=False),
+            "allow",
+        )
+        self.assertEqual(
+            _decide_web_navigation_action("about:blank", is_user_gesture=False),
+            "allow",
+        )
+        self.assertEqual(
+            _decide_web_navigation_action("zalo://conversation?id=123", is_user_gesture=False),
+            "desktop_uri",
+        )
+        self.assertEqual(
+            _decide_web_navigation_action("https://example.com/doc", is_user_gesture=True),
+            "open_external",
+        )
+        # Negative exploit cases: scripted navigation to foreign origin or download trap MUST block
+        self.assertEqual(
+            _decide_web_navigation_action("https://evil.example/phish", is_user_gesture=False),
+            "block",
+        )
+        self.assertEqual(
+            _decide_web_navigation_action("https://zalo.me/pc", is_user_gesture=False),
+            "block",
+        )
+        self.assertEqual(
+            _decide_web_navigation_action("", is_user_gesture=True),
+            "block",
+        )
+
     def test_spawn_detached_and_main_desktop_launch_isolate_stdio(self) -> None:
         with mock.patch("uzalo.app.shutil.which", return_value="/usr/bin/systemd-run"), mock.patch(
-            "uzalo.app.subprocess.Popen"
-        ) as popen_mock:
+            "uzalo.app.subprocess.run",
+            return_value=subprocess.CompletedProcess([], 0),
+        ) as run_mock, mock.patch("uzalo.app.subprocess.Popen") as popen_mock:
             _spawn_detached(
-                ["/tmp/app/AppRun", "--no-sandbox"],
+                ["/tmp/app/AppRun", "--no-sandbox", "zalo://x?a=${HOME}"],
                 extra_env={"ZALO_DESKTOP_FILE": "ualo.desktop"},
             )
-            popen_mock.assert_called_once()
-            cmd, kwargs = popen_mock.call_args.args[0], popen_mock.call_args.kwargs
+            run_mock.assert_called_once()
+            popen_mock.assert_not_called()
+            cmd, kwargs = run_mock.call_args.args[0], run_mock.call_args.kwargs
             self.assertEqual(
                 cmd,
                 [
@@ -1973,10 +2054,26 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
                     "--no-block",
                     "--collect",
                     "--setenv=ZALO_DESKTOP_FILE=ualo.desktop",
+                    "--",
                     "/tmp/app/AppRun",
                     "--no-sandbox",
+                    "zalo://x?a=$${HOME}",
                 ],
             )
+            self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertIs(kwargs["stdout"], subprocess.DEVNULL)
+            self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
+
+        # Fallback to direct Popen when systemd-run exits non-zero (e.g. no user D-Bus)
+        with mock.patch("uzalo.app.shutil.which", return_value="/usr/bin/systemd-run"), mock.patch(
+            "uzalo.app.subprocess.run",
+            return_value=subprocess.CompletedProcess([], 1),
+        ) as run_mock, mock.patch("uzalo.app.subprocess.Popen") as popen_mock:
+            _spawn_detached(["/tmp/app/AppRun", "--no-sandbox", "zalo://x?a=${HOME}"])
+            run_mock.assert_called_once()
+            popen_mock.assert_called_once()
+            cmd, kwargs = popen_mock.call_args.args[0], popen_mock.call_args.kwargs
+            self.assertEqual(cmd, ["/tmp/app/AppRun", "--no-sandbox", "zalo://x?a=${HOME}"])
             self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
             self.assertIs(kwargs["stdout"], subprocess.DEVNULL)
             self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
@@ -1998,9 +2095,41 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
             return_value=(Path("/tmp/app/AppRun"), {}),
         ), mock.patch("uzalo.app._launch_desktop_mode", return_value=0) as launch_mock:
             self.assertEqual(app_main(["--minimized"]), 0)
-            launch_mock.assert_called_once_with(
+            self.assertEqual(app_main(["--hidden"]), 0)
+            self.assertEqual(launch_mock.call_count, 2)
+            launch_mock.assert_called_with(
                 minimized=True, detach=True, extra_args=None
             )
+
+    def test_uninstall_sh_cleans_only_ualo_owned_autostart(self) -> None:
+        uninstall_sh = (Path(__file__).resolve().parent.parent / "uninstall.sh").read_text(
+            encoding="utf-8"
+        )
+        start = uninstall_sh.index('AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"')
+        end = uninstall_sh.index("\nfi", start) + 3
+        snippet = uninstall_sh[start:end]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            autostart = fake_home / ".config" / "autostart" / "zalo.desktop"
+            autostart.parent.mkdir(parents=True)
+            autostart.write_text(
+                f"[Desktop Entry]\nExec={fake_home}/.local/bin/ualo --minimized\n",
+                encoding="utf-8",
+            )
+            script = f'HOME="{fake_home}"\nBIN_DIR="$HOME/.local/bin"\n{snippet}\n'
+            res = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertFalse(autostart.exists())
+
+            # Unrelated autostart entry must be preserved
+            autostart.write_text(
+                "[Desktop Entry]\nExec=/opt/other-zalo/zalo --hidden\n",
+                encoding="utf-8",
+            )
+            res2 = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True)
+            self.assertEqual(res2.returncode, 0, msg=res2.stderr)
+            self.assertTrue(autostart.exists())
 
     def test_install_sh_rewrites_autostart_to_ualo_wrapper(self) -> None:
         install_sh = (Path(__file__).resolve().parent.parent / "install.sh").read_text(

@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 from uzalo import __version__
 from uzalo.config import (
@@ -53,25 +54,58 @@ def _configure_env_before_webkit(self_test: bool = False) -> None:
 def _spawn_detached(
     cmd: list[str], extra_env: dict[str, str] | None = None
 ) -> None:
-    """Spawn a GUI process isolated via systemd-run --user so it survives parent exit."""
+    """Spawn a GUI process isolated via systemd-run --user, falling back to Popen."""
     env = os.environ.copy()
     if extra_env:
         env.update(extra_env)
     systemd_run = shutil.which("systemd-run")
-    setenv_args = [f"--setenv={k}={v}" for k, v in (extra_env or {}).items()]
-    launch_cmd = (
-        [systemd_run, "--user", "--no-block", "--collect", *setenv_args, *cmd]
-        if systemd_run
-        else cmd
-    )
+    if systemd_run:
+        setenv_args = [f"--setenv={k}={v}" for k, v in (extra_env or {}).items()]
+        # Escape `$` as `$$` so systemd-run service mode does not expand `${VAR}` in URIs.
+        escaped_cmd = [arg.replace("$", "$$") for arg in cmd]
+        launch_cmd = [
+            systemd_run,
+            "--user",
+            "--no-block",
+            "--collect",
+            *setenv_args,
+            "--",
+            *escaped_cmd,
+        ]
+        try:
+            proc = subprocess.run(
+                launch_cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                timeout=5,
+                check=False,
+            )
+            if proc.returncode == 0:
+                return
+        except (OSError, subprocess.SubprocessError):
+            pass
     subprocess.Popen(
-        launch_cmd,
+        cmd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
         env=env,
     )
+
+
+def _decide_web_navigation_action(uri: str, *, is_user_gesture: bool) -> str:
+    """Classify WebKit2GTK navigation URIs into desktop_uri, allow, open_external, or block."""
+    if not uri or not isinstance(uri, str):
+        return "block"
+    cleaned = uri.strip()
+    if cleaned.lower().startswith("zalo://"):
+        return "desktop_uri"
+    if is_allowed_zalo_host(cleaned):
+        return "allow"
+    return "open_external" if is_user_gesture else "block"
 
 
 _SOUND_LOCK = threading.Lock()
@@ -284,7 +318,7 @@ def _quit_running_instance() -> int:
             "-u",
             uid,
             "-f",
-            r"^(/[^ ]*)?net\.vietnamlinuxfamily\.zalo_for_linux|^/[^ ]*/zalo --no-sandbox( |$)",
+            r"^(/[^ ]*)?net\.vietnamlinuxfamily\.zalo_for_linux|^/tmp/\.mount_[^ ]*/zalo --no-sandbox( |$)",
         ],
         check=False,
     )
@@ -1203,17 +1237,22 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 nav_action = decision.get_navigation_action()
                 req = nav_action.get_request() if nav_action else decision.get_request()
                 uri = req.get_uri() if req else ""
-                if uri.lower().startswith("zalo://"):
+                action = _decide_web_navigation_action(
+                    uri,
+                    is_user_gesture=bool(
+                        nav_action is not None and nav_action.is_user_gesture()
+                    ),
+                )
+                if action == "desktop_uri":
                     decision.ignore()
                     self._switch_to_desktop_call_mode(extra_args=[uri])
                     return True
-                if (
-                    nav_action is not None
-                    and nav_action.is_user_gesture()
-                    and not is_allowed_zalo_host(uri)
-                ):
+                if action == "open_external":
                     decision.ignore()
                     self._open_external(uri)
+                    return True
+                if action == "block":
+                    decision.ignore()
                     return True
                 return False
 
@@ -1244,12 +1283,17 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 request.allow()
                 return True
             if isinstance(request, WebKit2.UserMediaPermissionRequest):
+                current_uri = _wv.get_uri() or ""
+                if not is_allowed_zalo_host(current_uri):
+                    request.deny()
+                    return True
+                origin_host = urlparse(current_uri).hostname or "Zalo"
                 dialog = Gtk.MessageDialog(
                     transient_for=self.window,
                     flags=Gtk.DialogFlags.MODAL,
                     message_type=Gtk.MessageType.QUESTION,
                     buttons=Gtk.ButtonsType.YES_NO,
-                    text="Cho phép Ualo sử dụng Micro / Camera cho cuộc gọi?",
+                    text=f"Cho phép {origin_host} sử dụng Micro / Camera cho cuộc gọi?",
                 )
                 response = dialog.run()
                 dialog.destroy()
@@ -1492,6 +1536,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--minimized",
+        "--hidden",
         action="store_true",
         help="Start minimized in the Ubuntu System Tray",
     )

@@ -263,9 +263,15 @@ function checkProcessTrayRegistered(
 			"RegisteredStatusNotifierItems"
 		],
 		{ timeout: 2000 },
-		(err, stdout) => {
+		(err, stdout, stderr) => {
 			if (err) {
-				callback({ watcherAvailable: false, registered: false });
+				const detail = `${err.message || ""} ${stderr || ""}`;
+				const definiteMissing = /ServiceUnknown|NameHasNoOwner|not provided by any \.service|UnknownObject|No such object/i.test(detail);
+				if (definiteMissing) {
+					callback({ watcherAvailable: false, registered: false });
+				} else {
+					callback({ watcherAvailable: true, registered: true, transientError: true });
+				}
 				return;
 			}
 			const items = parseRegisteredStatusNotifierItems(stdout);
@@ -1219,6 +1225,7 @@ function createAttentionController(options = {}) {
 		let trayCheckTick = 0;
 		let pendingUnlockTimer = null;
 		let watcherWasUnavailable = false;
+		let watcherUnavailableTicks = 0;
 		const REBUILD_COOLDOWN_MS = 30000;
 		const BACKOFF_COOLDOWN_MS = 300000;
 
@@ -1233,15 +1240,20 @@ function createAttentionController(options = {}) {
 			trayCheckInFlight = true;
 			checkProcessTrayRegistered(
 				{ pid: targetPid, execFileFn, platform },
-				({ watcherAvailable, registered }) => {
+				({ watcherAvailable, registered, transientError }) => {
 					trayCheckInFlight = false;
+					if (transientError) {
+						return;
+					}
 					if (!watcherAvailable) {
 						watcherWasUnavailable = true;
+						watcherUnavailableTicks += 1;
 						consecutiveFailedRebuilds = 0;
 						return;
 					}
 					const watcherRestored = watcherWasUnavailable;
 					watcherWasUnavailable = false;
+					watcherUnavailableTicks = 0;
 					if (registered && !forceRebuild && !watcherRestored) {
 						consecutiveFailedRebuilds = 0;
 						return;
@@ -1314,7 +1326,10 @@ function createAttentionController(options = {}) {
 					if (typeof onTrayMenuChanged === "function") onTrayMenuChanged();
 				}
 				trayCheckTick += 1;
-				if (watcherWasUnavailable || trayCheckTick % 2 === 0) {
+				const shouldPollTray = watcherWasUnavailable
+					? (watcherUnavailableTicks < 6 || trayCheckTick % 6 === 0)
+					: trayCheckTick % 2 === 0;
+				if (shouldPollTray) {
 					verifyAndHealTray("dbus-missing", false);
 				}
 				const nowDate = new Date();

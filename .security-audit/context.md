@@ -14,4 +14,4 @@ Crown-Jewels: uzalo/desktop_patches.py, uzalo/runtime/uzalo_attention.js
 ## Web Lite Allowlist, Bridge & App Host
 Signals: allowlist, webkit, bridge, download, settings, uri, privacy
 Crown-Jewels: uzalo/config.py, uzalo/injected.py, uzalo/app.py
-`uzalo/config.py` enforces `ALLOWED_ZALO_DOMAINS`, `is_safe_external_url`, download filename sanitization, and `0700`/`0600` atomic settings storage. `uzalo/app.py` and `uzalo/injected.py` restrict WebKit2GTK navigation to official Zalo origins, hand off external `http`/`https` links to the system browser, and maintain zero telemetry per `PRIVACY.md`.
+`uzalo/config.py` enforces `ALLOWED_ZALO_DOMAINS`, `is_safe_external_url`, download filename sanitization, and `0700`/`0600` atomic settings storage. `uzalo/app.py` and `uzalo/injected.py` deny non-allowlisted top-level WebKit2GTK navigations regardless of gesture, hand off user-clicked external `http`/`https` links to the system browser, and maintain zero telemetry per `PRIVACY.md`. Desktop Call Mode explicitly documents its `--no-sandbox` trade-off in `SECURITY.md` (no `sudo` / SUID `chrome-sandbox` under Ubuntu AppArmor userns restrictions).

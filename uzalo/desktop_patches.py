@@ -257,11 +257,12 @@ _TRAY_HOST_PAIRS: tuple[tuple[str, str], ...] = (
         '\tif (!available && process.platform === "linux") {\n'
         "\t\tconst now = Date.now();\n"
         "\t\tif (now - lastLiveProbeAt >= LIVE_REPROBE_COOLDOWN_MS) {\n"
-        "\t\t\tlastLiveProbeAt = now;\n"
         "\t\t\ttry {\n"
         '\t\t\t\tavailable = parse(execFileSync("gdbus", DBUS_ARGS, { timeout: LIVE_REPROBE_TIMEOUT_MS }));\n'
         "\t\t\t} catch (_) {\n"
         "\t\t\t\tavailable = false;\n"
+        "\t\t\t} finally {\n"
+        "\t\t\t\tlastLiveProbeAt = Date.now();\n"
         "\t\t\t}\n"
         "\t\t}\n"
         "\t}\n"
@@ -920,6 +921,10 @@ _MAIN_DIST_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "function en(e,t=!1){if(e){",
         'function en(e,t=!1){if(e){if("linux"===process.platform){if(!e.isDestroyed()){if(e.isMinimized())e.restore();if(!e.isVisible())e.show();e.focus();if("function"==typeof e.moveTop)e.moveTop();}return;}',
+    ),
+    (
+        'else if("linux"===process.platform)e.name="zalo",e.path=process.env.APPIMAGE||i.getPath("exe"),e.isHidden=!0;',
+        'else if("linux"===process.platform)e.name="zalo",e.path=(()=>{const _p=require("path").join(require("os").homedir(),".local","bin","ualo");return require("fs").existsSync(_p)?_p:(process.env.APPIMAGE||i.getPath("exe"))})(),e.isHidden=!0;',
     ),
     *_NOTI_WIN_DISABLE_PAIRS,
     *_make_call_v2_pairs("N", "Z", "C"),

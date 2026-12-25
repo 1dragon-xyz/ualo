@@ -33,7 +33,7 @@ migrate_legacy_dir "$HOME/.config/zalo-lite" "$CONFIG_DIR"
 migrate_legacy_dir "$HOME/.local/share/zalo-lite" "$DATA_DIR"
 migrate_legacy_dir "$HOME/.cache/zalo-lite" "$CACHE_DIR"
 
-# Rewrite legacy or direct unsandboxed autostart Exec lines to launch via the ualo wrapper
+# Rewrite legacy or direct appdir autostart Exec lines to launch via the ualo wrapper
 AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"
 if [[ -f "$AUTOSTART_FILE" ]]; then
   sed -i -E \
@@ -73,7 +73,7 @@ fi
 # Extract verified AppImage when stamp changes and apply Ualo Option C brand icons & patches
 APPDIR_PATH="$DESKTOP_DIR/appdir"
 STAMP_FILE="$APPDIR_PATH/.ualo-source-sha256"
-APPDIR_STAMP="${EXPECTED_SHA256}:patch-v7"
+APPDIR_STAMP="${EXPECTED_SHA256}:patch-v8"
 if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$APPDIR_STAMP" ]]; then
   echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá Ualo..."
   STAGE_DIR="$DESKTOP_DIR/.extract-tmp"

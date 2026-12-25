@@ -43,6 +43,11 @@ rm -f \
   "$ICON_128_DIR/ualo.png" \
   "$ICON_128_DIR/uzalo.png"
 
+AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"
+if [[ -f "$AUTOSTART_FILE" ]] && grep -Eq "^Exec=($BIN_DIR/(ualo|uzalo)|$HOME/\\.local/share/(ualo|uzalo|zalo-lite)/desktop/appdir/(zalo|AppRun))([[:space:]]|\$)" "$AUTOSTART_FILE"; then
+  rm -f "$AUTOSTART_FILE"
+fi
+
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APPS_DIR" || true
 fi
