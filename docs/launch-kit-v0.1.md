@@ -161,74 +161,71 @@ Target file: `portfolio-hub/src/lib/portfolio-data.ts` (plus copy `store-assets/
   },
 ```
 
-### F. YouTube Release Demo (`16:9` Search + `9:16` Shorts — Wave B-5, Release-Only Evergreen)
+### F. YouTube Release Demo (`16:9` Search + `9:16` Shorts — Wave B-5, Live `2026-12-25`)
+- **Live `16:9`:** `https://youtu.be/M48mpJ2Eph4`
+- **Live `9:16` Shorts:** `https://youtube.com/shorts/DSnSPT4waAE`
 
-#### 1) YouTube Video Ngang `16:9` (Upload trước để ăn Google/YouTube Search & nhúng vào `README.md`)
-- **Video:** `assets/demo/ualo-v0.1.0-demo.mp4`
-- **Phụ đề (CC — bật Tiếng Việt để YouTube index SEO/GEO):** `assets/demo/ualo-v0.1.0-demo.vtt`
-- **Thumbnail:** `store-assets/github-social-1280x640.png` *(hoặc `store-assets/og-image-1200x630.png`)*
+#### 1) YouTube Video Ngang `16:9` (Punchy USP + 30s Install + Links — Zero `<`/`>`)
+- **Video:** `assets/demo/ualo-v0.1.0-demo.mp4` · **CC:** `assets/demo/ualo-v0.1.0-demo.vtt` · **Thumbnail:** `store-assets/github-social-1280x640.png`
 
-**Title (`<= 100` chars, VN + EN search intent):**
+**Title (`<= 100` chars):**
 ```text
 Ualo v0.1.0 — Cài Zalo trên Ubuntu Wayland gọi điện mượt, ~400 MB RAM, không VM (MIT)
 ```
 
-**Description (copy-paste nguyên khối):**
+**Description (ngắn gọn, tập trung USP + cài đặt):**
 ```text
-Mã nguồn mở MIT & hướng dẫn cài trong 30 giây: https://github.com/1dragon-xyz/ualo
-Tải bản phát hành v0.1.0: https://github.com/1dragon-xyz/ualo/releases/tag/v0.1.0
+Cài Ualo (mã nguồn mở MIT): https://github.com/1dragon-xyz/ualo
 
-Ualo là ứng dụng desktop mã nguồn mở (MIT) không chính thức giúp chạy Zalo trên Ubuntu 22.04 / 24.04 (Wayland & X11) mà không cần máy ảo Windows 4–8 GB RAM, không Wine, không quyền sudo:
-- Gọi thoại & video native trên PipeWire / PulseAudio + Opus, ZaDark, gõ tiếng Việt fcitx5 (~380–560 MB RAM)
-- Dual-Mode trong 1 lệnh `ualo`: chế độ Desktop Gọi Điện (`ualo`) + Web Siêu Nhẹ (`ualo --web`)
-- Vá sẵn lỗi thực tế trên Ubuntu: chặn hộp đen thông báo znotification trên Wayland, nâng timeout gọi đi zcall 15s → 45s, tự phục hồi tray icon sau khi mở khóa GNOME
-- Attention Profiles (`active` / `calm` / `deep_focus` + `--snooze`): gộp thông báo vào Ubuntu Notification Center, vẫn cho VIP / từ khóa khẩn / gọi lại 2 lần vượt chặn
-- Chỉ dùng luồng Zalo gốc (không bot/API trái điều khoản), kiểm tra SHA-256 khi cài đặt, zero telemetry
+Chạy Zalo trên Ubuntu Wayland/X11 không cần máy ảo Windows 6GB, không Wine, không sudo:
+• Gọi thoại/video mượt (PipeWire/Opus) + gõ tiếng Việt fcitx5 chỉ ~400 MB RAM
+• Chế độ Tập trung (Attention Profiles): gom thông báo, không cướp phím, vẫn cho VIP & gọi gấp vượt chặn
+• 1 lệnh 2 chế độ: gọi điện (`ualo`) hoặc Web siêu nhẹ chỉ chat (`ualo --web`)
+• Luồng Zalo gốc (không bot/API trái phép), kiểm tra SHA-256, zero telemetry
 
-Cài đặt nhanh (không cần sudo):
+Cài đặt trong 30 giây:
 git clone https://github.com/1dragon-xyz/ualo.git && cd ualo
 ./install.sh
 ualo
 
-Báo lỗi / góp ý trên bản Ubuntu của bạn: https://github.com/1dragon-xyz/ualo/issues
+Xem thêm khi cần:
+• Hướng dẫn CLI & phím tắt: https://github.com/1dragon-xyz/ualo/blob/master/docs/guide.md
+• So sánh VM/Wine/Web & chi tiết kỹ thuật: https://github.com/1dragon-xyz/ualo/blob/master/docs/why-and-under-the-hood.md
+• Quyền riêng tư & bảo mật: https://github.com/1dragon-xyz/ualo/blob/master/PRIVACY.md
+• Báo lỗi / góp ý: https://github.com/1dragon-xyz/ualo/issues
 
-Lưu ý pháp lý: Ualo là dự án mã nguồn mở độc lập (MIT), không liên kết với Zalo/VNG hay Canonical/Ubuntu. Engine Desktop (VN-Linux-Family/zalo-for-linux, BSD 3-Clause) được tải trực tiếp khi chạy ./install.sh và kiểm tra SHA-256.
-
+Dự án mã nguồn mở độc lập (MIT), không liên kết với Zalo/VNG hay Canonical/Ubuntu.
 #ubuntu #zalo #linux #wayland #opensource #ualo
 ```
 
-**Tags (copy-paste vào ô Tags YouTube Studio):**
+**Tags:**
 ```text
 cài zalo trên ubuntu, zalo ubuntu, zalo linux, zalo ubuntu wayland, zalo gọi điện ubuntu, ualo, ubuntu vietnam, linux desktop vietnam, pipewire zalo, fcitx5 zalo, open source ubuntu
 ```
 
-**Pinned Comment (ghim ngay sau khi đăng):**
+**Pinned Comment:**
 ```text
-Repo mã nguồn mở MIT + hướng dẫn cài không cần sudo (30 giây): https://github.com/1dragon-xyz/ualo
-Anh em test trên Ubuntu 22.04 / 24.04 (Wayland hoặc X11) gặp lỗi gì cứ mở Issue hoặc comment bên dưới nhé!
+Mã nguồn mở MIT & hướng dẫn cài 30 giây (không cần sudo): https://github.com/1dragon-xyz/ualo
+Anh em dùng Ubuntu 22.04 / 24.04 gặp lỗi gì cứ mở Issue hoặc comment bên dưới nhé!
 ```
 
-#### 2) YouTube Shorts `9:16` (Upload ngay sau bản `16:9` -> gắn **Related Video** trỏ về bản `16:9`)
-- **Video:** `assets/demo/ualo-v0.1.0-demo-9x16.mp4`
-- **Phụ đề (CC):** `assets/demo/ualo-v0.1.0-demo-9x16.vtt`
-- **Related Video (trong YouTube Studio):** chọn video `16:9` ở trên để người xem bấm thẳng sang xem chi tiết & link GitHub.
-
+#### 2) YouTube Shorts `9:16` (`https://youtube.com/shorts/DSnSPT4waAE` — gắn Related Video về `https://youtu.be/M48mpJ2Eph4`)
 **Shorts Title:**
 ```text
 Ubuntu vẫn gánh 6GB VM chỉ để gọi Zalo? Thử Ualo (MIT, ~400 MB RAM) #ubuntu #linux #zalo
 ```
 
-**Shorts Description:**
+**Shorts Description (siêu gọn):**
 ```text
-Ualo v0.1.0 — Ứng dụng desktop mã nguồn mở (MIT) không chính thức cho Zalo trên Ubuntu Wayland & X11: gọi PipeWire/Opus mượt, không VM, không sudo, có Attention Profiles chống làm phiền.
+Chạy Zalo trên Ubuntu Wayland/X11 chỉ ~400 MB RAM — gọi thoại/video mượt, có chế độ Tập trung, không máy ảo Windows, không sudo (MIT).
 
-Xem video đầy đủ ở mục Related Video hoặc tìm GitHub: 1dragon-xyz/ualo
+Cài trong 30 giây từ GitHub: 1dragon-xyz/ualo (hoặc bấm Related Video để xem bản đầy đủ & link bấm trực tiếp).
 #ubuntu #zalo #linux #wayland #opensource #shorts
 ```
 
 **Shorts Pinned Comment:**
 ```text
-Tìm trên GitHub: 1dragon-xyz/ualo (mã nguồn mở MIT, cài trong 30 giây không cần sudo — hoặc bấm Related Video phía trên để mở link trực tiếp).
+Tìm GitHub: 1dragon-xyz/ualo — cài 30 giây không cần sudo (hoặc bấm Related Video phía trên để mở link trực tiếp).
 ```
 
 ---

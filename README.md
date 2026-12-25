@@ -23,10 +23,10 @@
 > **Ualo là gì?** Ứng dụng desktop mã nguồn mở (MIT) không chính thức giúp chạy **Zalo trên Ubuntu 22.04 / 24.04 (Wayland & X11)** với đầy đủ **gọi thoại/video native (PipeWire + Opus)**, chế độ **Web Siêu Nhẹ (`ualo --web`)**, và **Attention Profiles** chống làm phiền — chỉ tốn **~380–560 MB RAM**, xác thực `SHA-256`, không cần `sudo`, và zero telemetry.
 
 <p align="center">
-  <a href="https://github.com/1dragon-xyz/ualo/releases/tag/v0.1.0">
+  <a href="https://youtu.be/M48mpJ2Eph4">
     <img src="./assets/demo/ualo-v0.1.0-demo.gif" alt="Ualo v0.1.0 demo — Zalo voice/video calling and Focus profiles on Ubuntu Wayland" width="760" />
   </a><br/>
-  <sub>▶ <a href="https://github.com/1dragon-xyz/ualo/releases/download/v0.1.0/ualo-v0.1.0-demo.mp4">Xem video demo 1080p có thuyết minh tiếng Việt</a></sub>
+  <sub>▶ <a href="https://youtu.be/M48mpJ2Eph4">Xem video demo 1080p có thuyết minh trên YouTube</a> · <a href="https://youtube.com/shorts/DSnSPT4waAE">YouTube Shorts (9:16)</a></sub>
 </p>
 
 ## Ưu điểm chính
