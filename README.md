@@ -1,78 +1,123 @@
-# Ualo — Ứng dụng gọi điện & nhắn tin cho Zalo trên Ubuntu
+<p align="center">
+  <img src="./assets/brand/mark-display.svg" alt="Ualo — Unofficial Ubuntu desktop client icon for Zalo" width="84" height="84" />
+</p>
 
-**Ualo** là ứng dụng khách desktop không chính thức cho Zalo được tối ưu riêng cho Ubuntu (Wayland/X11), kết hợp **chế độ gọi điện native** và **chế độ Web siêu nhẹ** trong một bộ cài đặt gọn sạch, không cần bật máy ảo Windows hay quyền `sudo`.
+<h1 align="center">Ualo — Gọi mượt, tập trung sâu trên Ubuntu</h1>
 
-## Tại sao nên dùng Ualo? (Điểm mạnh & So sánh)
+<p align="center">
+  <strong>Unofficial open-source desktop client for Zalo on Ubuntu (Wayland &amp; X11) · MIT License</strong><br/>
+  ~380–560 MB RAM · Gọi thoại/video PipeWire/Opus · Gõ tiếng Việt <code>fcitx5</code> · Không máy ảo Windows · Không <code>sudo</code>
+</p>
 
-| Tiêu chí | **Ualo** | Máy ảo Windows | Wine / Bottles | Trình duyệt Web thường | Bot / Thư viện không chính thức (`zca-js`) | AppImage thô đơn lẻ |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Gọi thoại / Video & Gọi lại** | Có (native PipeWire + Opus) | Có | Hay lỗi âm thanh / mic | Bị VNG khóa trên Web | Không / dễ lỗi | Có |
-| **RAM sử dụng** | **~380–560 MB** | 4–8 GB+ | 1.5–2.5 GB | ~400–800 MB theo tab | Nhẹ nhưng thiếu UI chuẩn | ~380 MB |
-| **Thuần Ubuntu Wayland & tiếng Việt `fcitx5`** | Có sẵn | Không | Cấu hình phức tạp | Tùy trình duyệt | Không | Cần tự cấu hình flags/launcher |
-| **An toàn tài khoản** | **Luồng Zalo gốc** (Desktop/Web) | An toàn | An toàn | An toàn | Rủi ro khóa SĐT/tài khoản | An toàn |
-| **Dual-Mode linh hoạt (Gọi điện + Web Siêu Nhẹ)** | **Có** (3 chế độ trong 1 lệnh `ualo`) | Không | Không | Chỉ Web | Không | Chỉ 1 chế độ |
-| **Nhận diện & An toàn hệ thống** | Icon **Ualo** riêng (4 biến thể quang học), xác thực SHA-256, quyền `0700`/`0600`, không cần `sudo` | Cài đặt cồng kềnh | Phức tạp | Dễ lẫn tab | Rủi ro bảo mật cao | Dễ trùng brand, thiếu MIME/menu Dock |
+<p align="center">
+  <a href="https://github.com/1dragon-xyz/ualo/releases/tag/v0.1.0"><strong>Tải v0.1.0</strong></a> ·
+  <a href="#cài-đặt-trong-30-giây">Cài đặt</a> ·
+  <a href="./docs/guide.md">Hướng dẫn &amp; CLI</a> ·
+  <a href="./docs/why-and-under-the-hood.md">So sánh &amp; Kỹ thuật</a> ·
+  <a href="./PRIVACY.md">Privacy</a> ·
+  <a href="./SECURITY.md">Security</a>
+</p>
 
-### 6 điểm mạnh cốt lõi của Ualo
-1. **Dual-Mode linh hoạt trong 1 ứng dụng:** Mặc định dùng engine Desktop hỗ trợ gọi thoại/video/chia sẻ màn hình, đồng thời có sẵn chế độ **Web Siêu Nhẹ (`ualo --web`)** bọc bằng GTK 3 + WebKit2GTK 4.1 (chặn banner mời tải Zalo PC, tự bắt link `zalo://` và có nút chuyển nhanh sang gọi điện) + **Chrome `--app` dự phòng (`ualo --chrome`)**. *(Zalo cho phép đăng nhập song song 1 PC + 1 Web + 1 Điện thoại.)*
-2. **Tối ưu thuần cho Ubuntu hiện đại:** Chạy trực tiếp trên **Wayland + PipeWire/PulseAudio + Opus + gõ tiếng Việt `fcitx5`**, chụp màn hình Wayland (`zcap`), dán ảnh trực tiếp từ clipboard (`Ctrl+V` ở chế độ Web), và giao diện tối ZaDark / Dark-Light.
-3. **Nhẹ gấp nhiều lần máy ảo Windows:** Tiêu tốn khoảng **~380–560 MB RAM** thay vì phải khởi động cả hệ điều hành Windows tốn 4–8 GB RAM.
-4. **An toàn tài khoản & bảo mật dữ liệu:** Chỉ chạy phiên đăng nhập và giao diện gốc của Zalo (không giả lập API trái điều khoản), kiểm tra **SHA-256** khi tải AppImage, cô lập cấu hình/cache với quyền riêng tư `0700`/`0600`, và làm sạch tên file tải về tránh path traversal.
-5. **Nhận diện tối giản, hòa hợp trên Ubuntu:** Biểu tượng **Ualo** sóng âm 2 thanh tông xám đá than (`#475569 -> #0F172A`) kết hợp điểm nhấn ngọc (`#0D9488` / `#2DD4BF`), tối ưu riêng cho cả Dock lớn (`mark-display`), icon nhỏ (`mark-micro`), và thanh trạng thái GNOME (`mark-symbolic`) — hòa mắt với nền sáng/tối của Zalo mà không trùng logo xanh của Zalo.
-6. **Cài đặt sạch trong thư mục người dùng:** Cài đặt và gỡ bỏ gọn gàng dưới `~/.local` và `~/.config` — **không cần quyền `sudo`**.
+---
 
-## Các chế độ hoạt động & Tinh chỉnh Desktop sẵn có
-1. **Chế độ Desktop Gọi Điện (Mặc định — `ualo` hoặc `ualo --desktop`):**
-   - Dùng engine `VN-Linux-Family/zalo-for-linux` (`v26.12.10 + ZaDark`) chạy trực tiếp trên **PipeWire / PulseAudio + Opus** (không dùng Wine).
-   - Hỗ trợ: **Gọi thoại, Gọi video, bấm "Gọi lại" từ cuộc gọi nhỡ, đổ chuông cuộc gọi đến, chia sẻ màn hình, chế độ tối ZaDark, E2EE, khay hệ thống (`--minimized` / `--hidden`), chụp màn hình Wayland (`zcap`) và gõ tiếng Việt `fcitx5`**.
-   - **Tối ưu đóng gói khi cài đặt (`./install.sh`):** Tự giải nén AppImage vào `~/.local/share/ualo/desktop/appdir` (sau khi khớp SHA-256), thay thế toàn bộ 9 icon tray/badge/window sang bộ icon **Ualo**, áp dụng bản vá idempotent cho `build/plugins/zcall/ui/call.js` để không hiện cảnh báo giả `"Kết nối không ổn định"` khi đang đổ chuông, tự phục hồi tray icon sau khi GNOME mở khóa màn hình (`powerMonitor` + D-Bus `StatusNotifierWatcher` watchdog), vô hiệu hóa cửa sổ thông báo phụ `znotification.html` (vốn chỉ dùng cho Windows cũ, gây lỗi hộp đen rỗng trên Wayland), nâng thời gian chờ thiết lập cuộc gọi đi `zcall` trước khi đổ chuông từ `15s` lên `45s` kèm chuẩn hóa cổng P2P số nguyên (tránh tự ngắt sớm và báo nhầm `"Bạn đã hủy"`), và dọn sạch các scope `app-ualo-*.scope` khi thoát bằng `ualo --quit`.
-2. **Chế độ Web Siêu Nhẹ (`ualo --web`):**
-   - Bọc `chat.zalo.me` bằng **GTK 3 + WebKit2GTK 4.1**, cực nhẹ để chat và làm việc nhanh.
-   - Đã chặn các trang `zalo.me/pc` chiếm khung chat, bắt hộp thoại gọi điện trên Web và thêm nút **`📞 Gọi điện`** để mở nhanh chế độ Desktop.
-3. **Chế độ Chrome dự phòng (`ualo --chrome`):** Mở Google Chrome `--app` với profile riêng biệt.
+> **Ualo là gì?** Ứng dụng desktop mã nguồn mở (MIT) không chính thức giúp chạy **Zalo trên Ubuntu 22.04 / 24.04 (Wayland & X11)** với đầy đủ **gọi thoại/video native (PipeWire + Opus)**, chế độ **Web Siêu Nhẹ (`ualo --web`)**, và **Attention Profiles** chống làm phiền — chỉ tốn **~380–560 MB RAM**, xác thực `SHA-256`, không cần `sudo`, và zero telemetry.
 
-## Điều phối Tập trung & Chống làm phiền (Attention Profiles)
-Ualo tôn trọng sự chú ý của bạn trên cả chế độ **Desktop** lẫn **Web** thông qua menu **Khay hệ thống (Tray)**, **Ubuntu Notification Center** (thẻ thông báo giữ nguyên theo từng hội thoại — bấm trực tiếp vào thông báo để nhảy thẳng vào đúng thread), cửa sổ **Cài đặt Tập trung (`ualo --settings`)**, hoặc dòng lệnh:
-* **⚡ Tương tác nhanh (`active`):** Phù hợp người thường xuyên trao đổi (Sales / CS) — gộp nhiều tin liên tiếp theo từng người (mặc định `10s`), giãn âm thanh `8s`, cuộc gọi đến nổi cửa sổ nghe máy ngay.
-* **🌿 Cân bằng (`calm` — mặc định):** Gộp tin theo từng người (`15s`), giãn âm thanh `15s`, chỉ nháy taskbar cho tin VIP/Khẩn; cuộc gọi đến hiện banner & popup **không cướp phím đang gõ** (dễ phớt lờ hoặc bấm nghe ngay).
-* **🔕 Tập trung sâu (`deep_focus`) & Tạm yên lặng (`--snooze`):** Hoàn toàn im lặng không bật pop-up/âm thanh để làm việc sâu; mọi tin nhắn/cuộc gọi nhỡ được gom gọn (1 thẻ / 1 hội thoại) trực tiếp trong **Ubuntu Notification Center** (chế độ im lặng, nhấn vào để mở thẳng đúng hội thoại) và gửi **Tóm tắt giờ nghỉ** theo khung giờ bạn chọn (`11:30, 15:00, 17:30`). Vẫn hỗ trợ **Breakthrough** cho:
-  * **Liên hệ / Nhóm VIP** (khớp không phân biệt dấu tiếng Việt)
-  * **Từ khóa khẩn** (`gấp, khẩn, urgent, asap, gọi ngay` — tùy chỉnh được)
-  * **Cuộc gọi lặp lại** (gọi lại 2 lần trong vòng 3 phút)
+<p align="center">
+  <a href="https://github.com/1dragon-xyz/ualo/releases/tag/v0.1.0">
+    <img src="./assets/demo/ualo-v0.1.0-demo.gif" alt="Ualo v0.1.0 demo — Zalo voice/video calling and Focus profiles on Ubuntu Wayland" width="760" />
+  </a><br/>
+  <sub>▶ <a href="https://github.com/1dragon-xyz/ualo/releases/download/v0.1.0/ualo-v0.1.0-demo.mp4">Xem video demo 1080p có thuyết minh tiếng Việt</a></sub>
+</p>
 
-## Phím tắt nhanh (Chế độ Web Siêu Nhẹ)
-| Phím tắt | Chức năng |
-| :--- | :--- |
-| `Ctrl+Shift+M` | Bật / tắt chế độ **Focus** (ẩn thanh tab trái) |
-| `Ctrl+Shift+D` | Chuyển đổi giao diện **Dark / Light** |
-| `Ctrl+V` | Dán ảnh chụp màn hình từ clipboard vào ô chat |
-| `Ctrl+R` / `F5` | Tải lại trang Zalo |
-| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Phóng to / Thu nhỏ / Đặt lại tỷ lệ 100% |
-| `Ctrl+W` (hoặc nút `X`) | Ẩn xuống khay hệ thống (vẫn chạy nền) |
-| `Ctrl+Q` | Thoát hoàn toàn ứng dụng |
+## Ưu điểm chính
 
-## Cài đặt, Khởi chạy & Gỡ bỏ
+- **~400 MB RAM thay máy ảo Windows 6 GB** — Chạy thẳng trên Ubuntu Wayland/X11; không VM, không Wine, không `sudo`.
+- **Gọi thoại/video mượt & vá triệt để lỗi Linux** — Native PipeWire/Opus, ZaDark, gõ tiếng Việt `fcitx5`, chặn hộp đen thông báo Wayland, nâng timeout gọi đi `15s -> 45s`, và tự phục hồi tray icon sau khi mở khóa GNOME.
+- **Tập trung sâu, không cướp phím (`Attention Profiles`)** — 3 chế độ `active` / `calm` / `deep_focus` + `--snooze`; gộp tin vào Ubuntu Notification Center (bấm mở thẳng hội thoại), vẫn cho VIP / từ khóa khẩn / gọi lặp lại 2 lần vượt chặn.
+- **Luồng Zalo gốc & an toàn minh bạch** — Không bot hay API trái điều khoản (không rủi ro khóa tài khoản), kiểm tra `SHA-256` trước khi cài, quyền thư mục `0700`/`0600`, không telemetry.
+
+## Cài đặt trong 30 giây
+
 ```bash
-./install.sh          # Cài đặt / cập nhật Ualo (không cần sudo; tự chuyển dữ liệu nếu từng dùng bản cũ)
-ualo                  # Chế độ mặc định (hỗ trợ Gọi Thoại / Video)
-ualo --web            # Chế độ Web Siêu Nhẹ (Chỉ Chat)
-ualo --chrome         # Chế độ Google Chrome --app dự phòng
-ualo --settings       # Mở Cài đặt Tập trung, VIP, từ khóa & giờ nghỉ
-ualo --mode calm      # Đổi nhanh chế độ: active | calm | deep_focus
-ualo --snooze 30      # Tạm yên lặng 30 phút (0 để hủy)
-ualo --version        # Xem phiên bản Ualo
-ualo --quit           # Thoát sạch ứng dụng và scope đang chạy nền
-./uninstall.sh        # Gỡ launcher/CLI (giữ nguyên dữ liệu đăng nhập)
-./uninstall.sh --purge # Gỡ thêm ~/.config/ualo, ~/.local/share/ualo, ~/.cache/ualo
+git clone https://github.com/1dragon-xyz/ualo.git && cd ualo
+./install.sh
+ualo
 ```
 
-## Dogfooding & Kiểm tra nhanh
-* **Kiểm tra hệ thống WebView + Tray + Settings:** chạy `ualo --self-test` (kỳ vọng `SELF_TEST_OK ... desktop_engine_installed=True`).
-* **Kiểm tra log cuộc gọi (khi debug audio/mạng):** xem `~/.config/ZaloData/call.log`.
-* **Lưu ý khi gọi Video:** cần máy có thiết bị camera V4L2/PipeWire (`/dev/video*`); nếu máy bàn không gắn webcam thì gọi thoại 2 chiều vẫn hoạt động bình thường.
+| Lệnh nhanh | Tác dụng |
+| :--- | :--- |
+| `ualo` | Chế độ mặc định — **Desktop Gọi Điện + Chat** (PipeWire/Opus, ZaDark) |
+| `ualo --web` | **Web Siêu Nhẹ** (GTK 3 + WebKit2GTK) cho lúc chỉ cần chat nhanh |
+| `ualo --settings` | Mở **Cài đặt Tập trung** (Focus profile, VIP, từ khóa khẩn, giờ nghỉ) |
 
-## Giấy phép, Quyền riêng tư & Miễn trừ trách nhiệm
-* Mã nguồn shell, installer, bộ vá và icon của **Ualo** trong repository này được phát hành theo giấy phép **MIT** (xem [LICENSE](./LICENSE)).
-* **Quyền riêng tư:** Không telemetry, không thu thập dữ liệu, lưu cấu hình cục bộ quyền `0700`/`0600` (xem [PRIVACY.md](./PRIVACY.md)).
-* Engine Desktop (`Zalo.AppImage`) không đóng gói trong repository này mà được tải trực tiếp tại bước `./install.sh` kèm xác thực **SHA-256** từ dự án mã nguồn mở [`VN-Linux-Family/zalo-for-linux`](https://github.com/VN-Linux-Family/zalo-for-linux) (giấy phép **BSD 3-Clause**).
-* **Miễn trừ:** **Ualo** là dự án độc lập không chính thức và không liên kết với, không được xác nhận bởi, hay tài trợ bởi Zalo, Tập đoàn VNG, hay Canonical / Ubuntu. Mọi thương hiệu thuộc về chủ sở hữu tương ứng.
+### Cài đặt tự động bằng AI Agent (Claude Code / Codex / Cursor / Antigravity)
+
+Dán câu lệnh sau cho AI coding agent của bạn — hoặc trỏ agent đọc trực tiếp repo này:
+
+```text
+Install Ualo from https://github.com/1dragon-xyz/ualo into ~/.local without sudo, run `ualo --self-test` to verify SELF_TEST_OK, and report the installed path and mode.
+```
+
+<details>
+<summary><strong>Quy trình chuẩn dành cho AI Agent (Agent Setup Contract)</strong></summary>
+
+1. Kiểm tra hệ điều hành Linux/Ubuntu (`uname -s` = `Linux`) và công cụ sẵn có (`bash`, `python3`, `curl`, `sha256sum`); **tuyệt đối không chạy `sudo`** (Ualo cài 100% trong `$HOME`).
+2. Nếu đã có tiến trình `ualo` đang chạy (`pgrep -af 'ualo/desktop/appdir/zalo'`), hỏi người dùng trước khi chạy `ualo --quit` (tránh ngắt cuộc gọi đang diễn ra).
+3. Chạy `git clone https://github.com/1dragon-xyz/ualo.git && cd ualo && ./install.sh` (script tự xác thực `SHA-256` AppImage, áp dụng bản vá Wayland/GNOME/`zcall`, và giữ nguyên `~/.config/ZaloData`).
+4. Xác minh bằng `ualo --self-test` (kỳ vọng `SELF_TEST_OK ... desktop_engine_installed=True`) và `ualo --version`.
+5. Không đọc, in ra, hay gửi nội dung trong `~/.config/ZaloData/` hoặc `~/.config/ualo/settings.json`.
+</details>
+
+---
+
+## Giao diện & So sánh nhanh
+
+<p align="center">
+  <img src="./assets/screenshots/ualo-settings-dark-2x.png" alt="Ualo GTK 3 Focus and Notification Settings on Ubuntu dark theme" width="680" />
+</p>
+
+| Cách chạy Zalo trên Ubuntu | Gọi thoại/video | RAM | Trải nghiệm Wayland / `fcitx5` |
+| :--- | :--- | :--- | :--- |
+| **Ualo (`v0.1.0`)** | **Native PipeWire/Opus** | **~380–560 MB** | **Sẵn sàng (đã vá Wayland/GNOME/zcall)** |
+| Máy ảo Windows (VM) | Có | 4–8 GB+ | Nặng, tách rời hệ điều hành |
+| Trình duyệt Web (`chat.zalo.me`) | Bị khóa trên Web | ~400–800 MB | Không có gọi thoại/video & tray |
+| Wine / Bottles | Hay lỗi mic/audio | 1.5–2.5 GB | Cấu hình phức tạp |
+
+## Tài liệu chi tiết (mở khi cần)
+
+- **[Hướng dẫn đầy đủ, CLI, Phím tắt & Gỡ cài đặt](./docs/guide.md)** — toàn bộ cờ lệnh (`--snooze`, `--mode`, `--chrome`, `--self-test`, `--quit`), phím tắt Web Lite, xử lý sự cố audio/webcam và `./uninstall.sh`.
+- **[So sánh giải pháp & Chi tiết bản vá](./docs/why-and-under-the-hood.md)** — bảng so sánh đầy đủ (gồm `zca-js`, AppImage thô) và chi tiết các bản vá Wayland/GNOME/`zcall`.
+- **[Quyền riêng tư (PRIVACY.md)](./PRIVACY.md)** & **[Chính sách bảo mật (SECURITY.md)](./SECURITY.md)** — zero telemetry, ranh giới `Tier: S1`, lưu ý `--no-sandbox` và báo cáo lỗ hổng riêng tư.
+- **[Báo lỗi & Góp ý (GitHub Issues)](https://github.com/1dragon-xyz/ualo/issues)** — gửi kèm kết quả `ualo --self-test` nếu gặp lỗi trên bản Ubuntu của bạn.
+
+## Câu hỏi thường gặp (FAQ)
+
+<details>
+<summary><strong>Ualo có gọi thoại và gọi video Zalo trên Ubuntu Wayland được không?</strong></summary>
+
+Có. Chế độ mặc định (`ualo`) dùng engine Desktop chạy trực tiếp trên **PipeWire / PulseAudio + Opus**, hỗ trợ gọi thoại, gọi video (cần webcam V4L2/PipeWire `/dev/video*`), chia sẻ màn hình, chụp màn hình Wayland (`zcap`), ZaDark và gõ tiếng Việt `fcitx5`.
+</details>
+
+<details>
+<summary><strong>Dùng Ualo có sợ bị khóa tài khoản Zalo không?</strong></summary>
+
+Không dùng bot hay thư viện giả lập giao thức không chính thức (như `zca-js`). Ualo chỉ bọc phiên đăng nhập và giao diện Zalo gốc (`chat.zalo.me` và AppImage Desktop đã xác thực `SHA-256`), không đọc trộm mật khẩu và không gửi telemetry.
+</details>
+
+<details>
+<summary><strong>Ualo hỗ trợ Ubuntu nào và gỡ cài đặt có làm mất dữ liệu không?</strong></summary>
+
+Tối ưu cho **Ubuntu 22.04 / 24.04 LTS** (Wayland & X11), cài đặt hoàn toàn trong `$HOME` không cần `sudo`. Chạy `./uninstall.sh` để gỡ launcher/CLI mà vẫn giữ nguyên dữ liệu đăng nhập tại `~/.config/ZaloData`.
+</details>
+
+<details>
+<summary><strong>English Summary — What is Ualo?</strong></summary>
+
+**Ualo** is an unofficial, MIT-licensed Ubuntu desktop client for Zalo on Wayland and X11. It combines native PipeWire/Opus voice & video calling (`ualo`), a lightweight GTK 3 + WebKit2GTK chat mode (`ualo --web`), Wayland/GNOME stability patches, and Focus Attention Profiles (`ualo --settings`) in ~380–560 MB RAM with SHA-256 verification, zero `sudo`, and zero telemetry.
+</details>
+
+---
+
+<sub>
+  <strong>Giấy phép &amp; Miễn trừ:</strong> Mã nguồn Ualo phát hành theo giấy phép <a href="./LICENSE">MIT</a>; engine Desktop (<code>VN-Linux-Family/zalo-for-linux</code>, BSD 3-Clause) được tải trực tiếp tại <code>./install.sh</code> kèm xác thực <code>SHA-256</code>. Ualo là dự án độc lập không chính thức, không liên kết với Zalo/VNG hay Canonical/Ubuntu.
+</sub>
