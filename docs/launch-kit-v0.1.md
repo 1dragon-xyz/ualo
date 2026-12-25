@@ -1,7 +1,7 @@
 # Ualo `v0.1.0` — Public Launch & Wave-B Growth Packet (Playbook `v3.1`)
 
 > **Posture & Launch Tier:** **Active (`M1 -> Direct Public M3 -> M4/M5`)** · **`Public Launch`** — dogfooded daily on Ubuntu Wayland; publishing `v0.1.0` directly to GitHub (`github.com/1dragon-xyz/ualo`) with locked **`Ualo` Option `C`** optical logo, Brand-Safe `<h1>` social cards (`Hook A`), and `G5` audio-first promo media ready to fire at `T-0`.
-> **Quarantine Rule:** Wave A (GitHub repo/push/release) and Wave B (`1dragon.xyz` card sync, Ubuntu VN community share, X/LinkedIn posts) MUST stage separately via `/home/anhdhnguyen/code/onedragon/os/guardrails.py stage` and execute ONLY after explicit owner approval.
+> **Quarantine Rule:** Wave A (GitHub repo/push/release) and Wave B (`1dragon.xyz` card sync, Ubuntu VN community share, X/LinkedIn posts) execute ONLY after explicit interactive owner chat `APPROVE` (Outbox retired).
 
 ---
 
@@ -121,7 +121,7 @@ Repo & quickstart: https://github.com/1dragon-xyz/ualo
 ```
 
 ### E. Ready-to-Ship `1dragon.xyz` Hub Card Spec (`blocked_until: live_url` — Wave B-1)
-Target file: `/home/anhdhnguyen/code/1dragon-website/src/lib/portfolio-data.ts` (plus copy `store-assets/og-image-1200x630.png` -> `public/previews/ualo.png`, bump `ARTIFACT_TABS` `all` `04->05` & `systems` `01->02`):
+Target file: `portfolio-hub/src/lib/portfolio-data.ts` (plus copy `store-assets/og-image-1200x630.png` -> `public/previews/ualo.png`, bump `ARTIFACT_TABS` `all` `04->05` & `systems` `01->02`):
 
 ```ts
   {

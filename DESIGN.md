@@ -158,5 +158,5 @@ components:
 ## 5. Distribution, Content & Growth Loop
 - **Readiness Stage:** `public-rc` (`M1 Dogfood complete -> Direct Public M3 v0.1.0`, active WIP slot #2 under `WIP=2`).
 - **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.1` 2-Wave rollout: Wave A public GitHub release at `github.com/1dragon-xyz/ualo` + pre-loaded Wave B `T-0` media, hub card, and community/social packet).
-- **Growth Accounting & Quarantine Wall:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` automated post-ship checks via `ship_gate.py register-release`. Stage Wave A and Wave B separately through Outbox approval.
-- **Umbrella Conventions:** See `/home/anhdhnguyen/code/onedragon/design/design-system.md`.
+- **Growth Accounting & Approval Wall:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` post-ship checks. Gate Wave A and Wave B separately via explicit interactive owner chat `APPROVE`.
+- **Umbrella Conventions:** Standalone `1dragon.xyz` invisible-umbrella product face (zero shared consumer trade dress).
