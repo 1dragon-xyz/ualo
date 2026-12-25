@@ -179,10 +179,11 @@ class CoreHelpersTest(unittest.TestCase):
             self.assertTrue(recovered.settings.dark_mode)
 
     def test_ensure_icons_outputs_valid_png_and_ubuntu_brand(self) -> None:
-        self.assertIn("#1E293B", ICON_SVG)
+        self.assertIn("#14B8A6", ICON_SVG)
+        self.assertIn("#0F766E", ICON_SVG)
+        self.assertIn("#115E59", ICON_SVG)
         self.assertIn("#2DD4BF", ICON_SVG)
-        self.assertIn("#0D9488", ICON_SVG)
-        self.assertIn("#0F172A", ICON_SVG)
+        self.assertIn("#0D9488", ICON_MICRO_SVG)
         self.assertIn("#2DD4BF", ICON_MICRO_SVG)
         self.assertIn("currentColor", ICON_SYMBOLIC_SVG)
         self.assertIn("#FF3B30", ICON_UNREAD_SVG)
@@ -199,6 +200,72 @@ class CoreHelpersTest(unittest.TestCase):
             for key in ("png_64", "png_128", "unread_png"):
                 data = out[key].read_bytes()
                 self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+
+            # Guard against dark-on-dark dock invisibility (WCAG 1.4.11 >= 3:1 vs Yaru #262626)
+            import re
+            import gi
+
+            gi.require_version("GdkPixbuf", "2.0")
+            from gi.repository import GdkPixbuf
+
+            def _rel_lum(rgb: tuple[float, float, float]) -> float:
+                def _ch(v: float) -> float:
+                    s = v / 255.0
+                    return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+
+                return 0.2126 * _ch(rgb[0]) + 0.7152 * _ch(rgb[1]) + 0.0722 * _ch(rgb[2])
+
+            def _tile_contrast_vs_yaru(png_path: Path) -> float:
+                pb = GdkPixbuf.Pixbuf.new_from_file(str(png_path))
+                w, h = pb.get_width(), pb.get_height()
+                raw = pb.get_pixels()
+                rs = pb.get_rowstride()
+                nc = pb.get_n_channels()
+                samples = []
+                x0, x1 = max(2, w // 8), max(3, w - w // 8)
+                ys = (max(2, h // 8), max(2, h // 8 + 1), max(2, h - h // 8 - 1))
+                for x in range(x0, x1):
+                    for y in ys:
+                        off = y * rs + x * nc
+                        if nc == 4 and raw[off + 3] <= 200:
+                            continue
+                        samples.append((raw[off], raw[off + 1], raw[off + 2]))
+                self.assertGreater(len(samples), 0)
+                mean_rgb = tuple(sum(c[i] for c in samples) / len(samples) for i in range(3))
+                lum_tile = _rel_lum(mean_rgb)
+                lum_yaru = _rel_lum((38.0, 38.0, 38.0))
+                return (max(lum_tile, lum_yaru) + 0.05) / (min(lum_tile, lum_yaru) + 0.05)
+
+            display_contrast = _tile_contrast_vs_yaru(out["png_64"])
+            self.assertGreaterEqual(
+                display_contrast,
+                3.0,
+                f"Display icon tile too dark against Ubuntu Yaru #262626: {display_contrast:.2f}:1",
+            )
+
+            # Verify micro (32px) tile contrast too
+            appdir_tmp = Path(tmp) / "appdir"
+            appdir_tmp.mkdir()
+            apply_desktop_brand_icons(appdir_tmp)
+            micro_contrast = _tile_contrast_vs_yaru(appdir_tmp / "app/pc-dist/favicon-32x32.png")
+            self.assertGreaterEqual(
+                micro_contrast,
+                3.0,
+                f"Micro icon tile too dark against Ubuntu Yaru #262626: {micro_contrast:.2f}:1",
+            )
+
+            # Enforce SVG parity between assets/brand/*.svg and uzalo/assets.py
+            brand_dir = Path(__file__).resolve().parent.parent / "assets" / "brand"
+            norm = lambda s: re.sub(r">\s+<", "><", s.strip())
+            for fn, expected_svg in (
+                ("mark-display.svg", ICON_SVG),
+                ("mark.svg", ICON_SVG),
+                ("mark-micro.svg", ICON_MICRO_SVG),
+                ("mark-symbolic.svg", ICON_SYMBOLIC_SVG),
+                ("mark-unread.svg", ICON_UNREAD_SVG),
+            ):
+                disk_svg = (brand_dir / fn).read_text(encoding="utf-8")
+                self.assertEqual(norm(disk_svg), norm(expected_svg), f"SVG drift in {fn}")
 
     def test_apply_desktop_brand_icons_produces_badge_compatible_pngs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

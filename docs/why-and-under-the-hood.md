@@ -25,7 +25,7 @@ Khi cài đặt, `./install.sh` tải `VN-Linux-Family/zalo-for-linux` (`v26.12.
 2. **Ổn định cuộc gọi đi `zcall`:** Nâng thời gian chờ thiết lập cuộc gọi đi từ `15s` lên `45s`, chuẩn hóa cổng P2P sang số nguyên, và bỏ cảnh báo giả `"Kết nối không ổn định"` khi đang đổ chuông (`build/plugins/zcall/ui/call.js`).
 3. **Phục hồi tray icon GNOME:** Kết hợp `powerMonitor` (`unlock-screen`/`resume`), D-Bus `StatusNotifierWatcher` watchdog (phân biệt lỗi mất watcher thực sự với timeout tạm thời), và re-probe đồng bộ trong `tray-host`.
 4. **Autostart & thoát sạch:** Định tuyến "Khởi động cùng hệ thống" qua `~/.local/bin/ualo --hidden` (giữ tương thích Ubuntu 24.04 AppArmor) và dọn sạch `app-ualo-*.scope` khi chạy `ualo --quit`.
-5. **Attention Profiles & nhận diện riêng:** Thay 9 icon tray/badge/window sang bộ icon quang học **Ualo** (`Quiet Slate` `#475569 -> #0F172A` + điểm nhấn `#0D9488`/`#2DD4BF`) và gắn cầu nối thông báo cho Ubuntu Notification Center.
+5. **Attention Profiles & nhận diện riêng:** Thay 9 icon tray/badge/window sang bộ icon quang học **Ualo** (`Luminous Teal` `#14B8A6 -> #0F766E -> #115E59` + viền `#2DD4BF`, rõ nét trên cả nền tối Yaru lẫn nền sáng) và gắn cầu nối thông báo cho Ubuntu Notification Center.
 
 ---
 

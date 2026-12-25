@@ -133,10 +133,10 @@ components:
 ## 3. Visual World, Measured Palette & Master Brand Mark
 - **Artistic Mood & Materiality:** **Ualo Quiet Slate (`Xám Đá Than`)** — calm, cool-neutral Linux desktop instrument harmonizing effortlessly around Zalo's light and ZaDark chat canvases without hot color clash or Zalo blue imitation. Native GTK 3 Yaru dark/light surfaces (`Operate`) paired with measured obsidian-basalt grounds (`#0d1317` / `#151e23`) and restrained muted-teal (`#0f766e` / `#2dd4bf`) accents on `Persuade` surfaces.
 - **Master Brand Mark (`Ualo` Option `C` — 2-Bar Acoustic Wave `U`, `q_det=100`, `pass^3`):**
-  - Continuous **G2 superellipse** Quiet Slate vessel (`#475569 -> #1E293B -> #0F172A`, `1px` specular rim) framing an unmistakable acoustic/call-wave `U` (`#FFFFFF` + `#0D9488` + `#2DD4BF`) — never a letter-in-a-white-speech-bubble.
+  - Continuous **G2 superellipse** Luminous Teal vessel (`#14B8A6 -> #0F766E -> #115E59`, `1.2px` `#2DD4BF` keyline + specular rim; `>= 3.2:1` WCAG 1.4.11 edge contrast on both dark Ubuntu Yaru `#262626`/`#181818` docks and light `#F8FAFC` surfaces) framing an unmistakable acoustic/call-wave `U` (`#FFFFFF` + `#5EEAD4` + `#F0FDFA`) — never a letter-in-a-white-speech-bubble.
   - **4 Synchronized Optical Variants (`assets/brand/` & `uzalo/assets.py`):**
-    - `mark-display.svg` (`48–512px`, tonal slate depth + specular rim; also aliased as `mark.svg`)
-    - `mark-micro.svg` (`16–32px`, simplified bolder strokes & crisp counter)
+    - `mark-display.svg` (`48–512px`, luminous teal depth + `#2DD4BF` keyline + specular rim; also aliased as `mark.svg`)
+    - `mark-micro.svg` (`16–32px`, `#0D9488` tile + `#2DD4BF` keyline, simplified bolder strokes & crisp counter)
     - `mark-symbolic.svg` (`22px` monochrome `currentColor` for GNOME top bar)
     - `mark-unread.svg` (cleared `#FF3B30` dot at `cx=54.5, cy=9.5, r=6.2`, zero stroke overlap)
 - **Measured Palette Area-Share Ratios & Tokens:**
