@@ -10,6 +10,8 @@ from pathlib import Path
 
 from uzalo.assets import ensure_all_installed_icons
 from uzalo.attention import (
+    InboxStore,
+    list_recent_vip_candidates,
     next_checkin_epoch,
     parse_checkin_times,
     parse_csv_terms,
@@ -47,13 +49,14 @@ _UI_CSS = b"""
 def build_attention_panel(
     *,
     settings_store: SettingsStore,
-    inbox_store: object | None = None,
+    inbox_store: InboxStore | None = None,
     initial_tab: str = "settings",
     on_open_uzalo: object | None = None,
     on_close: object | None = None,
 ):
     """Build the GTK 3 Focus & Notification Settings controller & root widget."""
-    del inbox_store, initial_tab, on_open_uzalo, on_close
+    del initial_tab, on_open_uzalo, on_close
+    resolved_inbox = inbox_store if inbox_store is not None else InboxStore()
 
     import gi
 
@@ -205,10 +208,25 @@ def build_attention_panel(
             )
             vip_lbl = Gtk.Label(label="Liên hệ / Nhóm VIP (cách nhau bởi dấu phẩy):")
             vip_lbl.set_xalign(0.0)
+            vip_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             self._vip_entry = Gtk.Entry()
             self._vip_entry.set_placeholder_text("vd: Sếp An, Mẹ, Khách VIP")
+            vip_row.pack_start(self._vip_entry, True, True, 0)
+
+            self._recent_vip_pop = Gtk.Popover()
+            self._recent_vip_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            self._recent_vip_box.set_border_width(8)
+            self._recent_vip_pop.add(self._recent_vip_box)
+            self._recent_vip_btn = Gtk.MenuButton(label="+ Gần đây")
+            self._recent_vip_btn.set_tooltip_text(
+                "Chọn nhanh người vừa nhắn tin hoặc gọi đến gần đây để thêm vào VIP"
+            )
+            self._recent_vip_btn.set_popover(self._recent_vip_pop)
+            self._recent_vip_btn.connect("clicked", lambda *_: self._refresh_recent_vip_menu())
+            vip_row.pack_end(self._recent_vip_btn, False, False, 0)
+
             form.pack_start(vip_lbl, False, False, 0)
-            form.pack_start(self._vip_entry, False, False, 0)
+            form.pack_start(vip_row, False, False, 0)
 
             kw_lbl = Gtk.Label(label="Từ khóa khẩn cấp (cách nhau bởi dấu phẩy):")
             kw_lbl.set_xalign(0.0)
@@ -307,7 +325,43 @@ def build_attention_panel(
             else:
                 att.snooze_until = int(time.time()) + mins * 60
             settings_store.save()
+            self._refresh_recent_vip_menu()
             self._sync_mode_header()
+
+        def _refresh_recent_vip_menu(self) -> list[dict[str, str]]:
+            for child in list(self._recent_vip_box.get_children()):
+                self._recent_vip_box.remove(child)
+            current_vips = parse_csv_terms(self._vip_entry.get_text())
+            candidates = list_recent_vip_candidates(resolved_inbox, current_vips)
+            if not candidates:
+                empty_lbl = Gtk.Label(
+                    label="Chưa có liên hệ gần đây nào mới\n(tự cập nhật từ thông báo & cuộc gọi đến)"
+                )
+                empty_lbl.set_xalign(0.0)
+                empty_lbl.get_style_context().add_class("uzalo-muted")
+                self._recent_vip_box.pack_start(empty_lbl, False, False, 0)
+            else:
+                for cand in candidates:
+                    prefix = "📞 " if cand["kind"] == "missed_call" else "💬 "
+                    btn = Gtk.ModelButton(text=f"{prefix}{cand['sender']}")
+                    btn.connect(
+                        "clicked",
+                        lambda _w, name=cand["sender"]: self._add_vip_contact(name),
+                    )
+                    self._recent_vip_box.pack_start(btn, False, False, 0)
+            self._recent_vip_box.show_all()
+            return candidates
+
+        def _add_vip_contact(self, name: str) -> None:
+            self._recent_vip_pop.popdown()
+            merged = parse_csv_terms(f"{self._vip_entry.get_text()}, {name}")
+            self._vip_entry.set_text(", ".join(merged))
+            settings_store.load()
+            settings_store.settings.attention.vip_contacts = merged
+            settings_store.save()
+            self._save_status.get_style_context().add_class("uzalo-status-ok")
+            self._save_status.set_text(f'✓ Đã thêm "{name}" vào VIP')
+            self._refresh_recent_vip_menu()
 
         def load_settings_into_form(self) -> None:
             settings_store.load()
@@ -324,6 +378,7 @@ def build_attention_panel(
             self._digest_switch.set_active(att.digest_enabled)
             self._checkin_entry.set_text(", ".join(att.checkin_times))
             self._save_status.set_text("")
+            self._refresh_recent_vip_menu()
             self._sync_mode_header()
 
         def save_settings_from_form(self) -> None:
@@ -347,6 +402,7 @@ def build_attention_panel(
             )
             self._checkin_entry.set_text(", ".join(att.checkin_times))
             settings_store.save()
+            self._refresh_recent_vip_menu()
             self._sync_mode_header()
 
         def _on_save_settings(self, *_args: object) -> None:
@@ -364,7 +420,7 @@ def run_attention_ui(
     inbox_path: Path | None = None,
 ) -> int:
     """Run single-instance GTK 3 Focus & Notification Settings window."""
-    del initial_tab, inbox_path
+    del initial_tab
     import gi
 
     gi.require_version("Gdk", "3.0")
@@ -380,6 +436,9 @@ def run_attention_ui(
             self._window: Gtk.ApplicationWindow | None = None
             self._panel = None
             self._store = SettingsStore(config_dir=config_dir)
+            self._inbox = (
+                InboxStore(path=inbox_path) if inbox_path is not None else InboxStore()
+            )
             self._icons = ensure_all_installed_icons()
 
         def do_startup(self) -> None:
@@ -390,7 +449,9 @@ def run_attention_ui(
                     "gtk-application-prefer-dark-theme", self._store.settings.dark_mode
                 )
 
-            self._panel = build_attention_panel(settings_store=self._store)
+            self._panel = build_attention_panel(
+                settings_store=self._store, inbox_store=self._inbox
+            )
             win = Gtk.ApplicationWindow(
                 application=self, title=f"{APP_NAME} — Cài đặt Tập trung & Thông báo"
             )
@@ -436,7 +497,6 @@ def run_attention_ui_smoke_test(
     *, config_dir: Path, inbox_path: Path | None = None
 ) -> bool:
     """Headlessly instantiate Focus Settings inside an unmapped Gtk.Window and verify save."""
-    del inbox_path
     os.environ.setdefault("GDK_BACKEND", "wayland,x11")
     import gi
 
@@ -444,7 +504,8 @@ def run_attention_ui_smoke_test(
     from gi.repository import Gtk
 
     store = SettingsStore(config_dir=config_dir)
-    panel = build_attention_panel(settings_store=store)
+    inbox = InboxStore(path=inbox_path) if inbox_path is not None else InboxStore()
+    panel = build_attention_panel(settings_store=store, inbox_store=inbox)
     win = Gtk.Window()
     win.add(panel.root)
     panel.root.show_all()

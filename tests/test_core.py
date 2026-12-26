@@ -39,6 +39,7 @@ from uzalo.assets import (
 from uzalo.attention import (
     AttentionEngine,
     InboxStore,
+    list_recent_vip_candidates,
     next_checkin_epoch,
     normalize_match_text,
     parse_checkin_times,
@@ -741,6 +742,7 @@ class CoreHelpersTest(unittest.TestCase):
         self.assertTrue(ch_inc)
         self.assertIn("evaluateIncomingCall", patched_inc)
         self.assertIn("silentIncoming", patched_inc)
+        self.assertIn("silentCallerSig", patched_inc)
         self.assertIn("notice.showInactive();", patched_inc)
         self.assertIn("notice.show();", patched_inc)
         self.assertIn("notice.focus();", patched_inc)
@@ -2713,6 +2715,425 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
             r_purge = subprocess.run(["bash", str(uninstall_path), "--purge"], capture_output=True, text=True, env=env)
             self.assertEqual(r_purge.returncode, 0, msg=r_purge.stderr)
             self.assertFalse(telem_file.parent.exists())
+
+    def test_incoming_call_silent_click_to_answer_and_alias_vip_race_node(self) -> None:
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not installed")
+
+        # 1. Verify v9 -> v10 in-place upgrade produces exact parity with fresh patch
+        incoming_sample = (
+            '"use strict";\n'
+            'const path = require("path");\n'
+            'const translate = (k) => k;\n'
+            'const place = () => ({ x: 0, y: 0, width: 344, height: 232 });\n'
+            'let win = null;\n'
+            'let ready = false, pending = null, onUserClose = null, locale = "vi";\n'
+            'function setOnUserClose(h) { onUserClose = h; }\n'
+            'function show(state, assetsDir) {\n'
+            '\tconst { BrowserWindow } = require("electron");\n'
+            '\tpending = state;\n'
+            '\tif (win && !win.isDestroyed()) {\n'
+            '\t\twin.setBounds(place(state));\n'
+            '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+            '\t\treturn;\n'
+            '\t}\n'
+            '\tready = false;\n'
+            '\tconst notice = win = new BrowserWindow({\n'
+            '\t\tshow: false,\n'
+            '\t\ttitle: "Zalo: " + translate("incoming"),\n'
+            '\t});\n'
+            '\tnotice.webContents.on("did-finish-load", () => {\n'
+            '\t\tif (win !== notice || notice.isDestroyed()) return;\n'
+            '\t\tready = true;\n'
+            '\t\tif (pending) notice.webContents.send("zcall-incoming-state", pending);\n'
+            '\t\tnotice.showInactive();\n'
+            "\t\t// alwaysOnTop of the constructor does not reach a window shown later (X11:\n"
+            "\t\t// no _NET_WM_STATE_ABOVE, the notice stayed under Zalo's main window).\n"
+            '\t\tnotice.setAlwaysOnTop(true);\n'
+            '\t\tnotice.moveTop();\n'
+            '\t\tnotice.flashFrame(true);\n'
+            '\t});\n'
+            '\tnotice.on("close", () => {\n'
+            '\t\t// The engine-driven close() clears `win` first; reaching here with the\n'
+            '\t\t// notice still current means the user closed it, which declines the call.\n'
+            '\t\tif (win !== notice) return;\n'
+            '\t\twin = null; ready = false; pending = null;\n'
+            '\t});\n'
+            '\tnotice.on("closed", () => {\n'
+            '\t\tif (win !== notice) return;\n'
+            '\t\twin = null; ready = false; pending = null;\n'
+            '\t});\n'
+            '\tnotice.loadFile("incoming.html");\n'
+            '}\n'
+            'function close() {\n'
+            '\tconst notice = win; win = null; ready = false; pending = null;\n'
+            '\tif (notice && !notice.isDestroyed()) notice.destroy();\n'
+            '}\n'
+            'function setLocale(nextLocale) {\n'
+            '\tif (win && !win.isDestroyed()) {\n'
+            '\t\twin.setTitle("Zalo: " + translate("incoming"));\n'
+            '\t}\n'
+            '}\n'
+            'function isOpen() {\n'
+            '\treturn !!(win && !win.isDestroyed());\n'
+            '}\n'
+            'module.exports = {\n'
+            '\tshow,\n'
+            '\tclose,\n'
+            '\tisOpen,\n'
+            '\tsetLocale,\n'
+            '\tsetOnUserClose\n'
+            '};\n'
+        )
+        patched_v10, ch_fresh = patch_zcall_incoming_js(incoming_sample)
+        self.assertTrue(ch_fresh)
+        self.assertFalse(patch_zcall_incoming_js(patched_v10)[1])
+
+        # Verify full v9 -> v10 in-place upgrade produces exact parity with fresh patch
+        from uzalo.desktop_patches import _ZCALL_INCOMING_PAIRS
+
+        v9_full = patched_v10
+        v9_reverts = (
+            (
+                'let incomingNotif = null;\nlet incomingNotifCaller = "";\nlet silentIncoming = null;\nlet silentAssetsDir = null;\nlet silentCallerSig = "";\nlet silentCallerKey = "";\nlet currentCallDecision = null;\nconst missedNotifs = new Set();\nfunction getCallerSig(state) {\n\tconst n = state && state.name ? String(state.name).trim() : "";\n\tconst inv = state && state.inviter ? String(state.inviter).trim() : "";\n\treturn `${n}|${inv}`;\n}',
+                'let incomingNotif = null;\nlet silentIncoming = null;\nlet currentCallDecision = null;\nconst missedNotifs = new Set();',
+            ),
+            (
+                '\tsetLauncherUrgent(false);\n\tincomingNotifCaller = "";\n\tif (!incomingNotif) return;',
+                '\tsetLauncherUrgent(false);\n\tif (!incomingNotif) return;',
+            ),
+            (
+                '\tconst isSilent = Boolean(callDecision && callDecision.action === "silent");\n'
+                '\tif (!isSilent && (!callDecision || callDecision.action === "active" || callDecision.priority === "vip" || callDecision.priority === "critical")) {',
+                '\tif (!callDecision || callDecision.action === "active" || callDecision.priority === "vip" || callDecision.priority === "critical") {',
+            ),
+            (
+                '\t\tconst titlePrefix = isSilent\n'
+                '\t\t\t? (locale === "en" ? "Incoming call (silent) — " : "Cuộc gọi đến (im lặng) — ")\n'
+                '\t\t\t: (locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ");\n'
+                '\t\tconst notif = new Notification({\n'
+                '\t\t\ttitle: `${prefix}${titlePrefix}${caller}`,\n'
+                '\t\t\tbody: `${desc} · ${actionHint}`,\n'
+                '\t\t\ticon: resolveBrandIcon(assetsDir),\n'
+                '\t\t\t...(isSilent ? { urgency: "low" } : { urgency: "critical" }),\n'
+                '\t\t\ttimeoutType: "never",\n'
+                '\t\t\tsilent: true\n'
+                '\t\t});\n'
+                '\t\tincomingNotif = notif;\n'
+                '\t\tincomingNotifCaller = state && state.name ? String(state.name) : "";\n'
+                '\t\tnotif.on("click", () => {\n'
+                '\t\t\tif (win && !win.isDestroyed()) {\n'
+                '\t\t\t\tif (win.isMinimized()) win.restore();\n'
+                '\t\t\t\twin.show();\n'
+                '\t\t\t\twin.setAlwaysOnTop(true, "screen-saver");\n'
+                '\t\t\t\twin.moveTop();\n'
+                '\t\t\t\twin.focus();\n'
+                '\t\t\t} else if (silentIncoming) {\n'
+                '\t\t\t\tconst targetState = silentIncoming;\n'
+                '\t\t\t\tconst targetAssets = silentAssetsDir || assetsDir;\n'
+                '\t\t\t\tsilentIncoming = null;\n'
+                '\t\t\t\tsilentAssetsDir = null;\n'
+                '\t\t\t\tsilentCallerSig = "";\n'
+                '\t\t\t\tsilentCallerKey = "";\n'
+                '\t\t\t\tshow(targetState, targetAssets, { ...(currentCallDecision || {}), action: "active" });\n'
+                '\t\t\t} else {\n'
+                '\t\t\t\tfocusMainWindow();\n'
+                '\t\t\t}\n'
+                '\t\t});\n'
+                '\t\tnotif.on("close", () => {\n'
+                '\t\t\tif (incomingNotif === notif) {\n'
+                '\t\t\t\tincomingNotif = null;\n'
+                '\t\t\t\tincomingNotifCaller = "";\n'
+                '\t\t\t}\n'
+                '\t\t});',
+                '\t\tconst titlePrefix = locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ";\n'
+                '\t\tconst notif = new Notification({\n'
+                '\t\t\ttitle: `${prefix}${titlePrefix}${caller}`,\n'
+                '\t\t\tbody: `${desc} · ${actionHint}`,\n'
+                '\t\t\ticon: resolveBrandIcon(assetsDir),\n'
+                '\t\t\turgency: "critical",\n'
+                '\t\t\ttimeoutType: "never",\n'
+                '\t\t\tsilent: true\n'
+                '\t\t});\n'
+                '\t\tincomingNotif = notif;\n'
+                '\t\tnotif.on("click", () => {\n'
+                '\t\t\tif (win && !win.isDestroyed()) {\n'
+                '\t\t\t\tif (win.isMinimized()) win.restore();\n'
+                '\t\t\t\twin.show();\n'
+                '\t\t\t\twin.setAlwaysOnTop(true, "screen-saver");\n'
+                '\t\t\t\twin.moveTop();\n'
+                '\t\t\t\twin.focus();\n'
+                '\t\t\t} else {\n'
+                '\t\t\t\tfocusMainWindow();\n'
+                '\t\t\t}\n'
+                '\t\t});\n'
+                '\t\tnotif.on("close", () => {\n'
+                '\t\t\tif (incomingNotif === notif) incomingNotif = null;\n'
+                '\t\t});',
+            ),
+            ('function show(state, assetsDir, forcedDecision) {', 'function show(state, assetsDir) {'),
+            (
+                _ZCALL_INCOMING_PAIRS[2][1],
+                '\tif (silentIncoming) {\n'
+                '\t\tsilentIncoming = state;\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tif (win && !win.isDestroyed()) {\n'
+                '\t\twin.setBounds(place(state));\n'
+                '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tconst decision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === "function"\n'
+                '\t\t? global.__uzaloAttention.evaluateIncomingCall(state)\n'
+                '\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false };\n'
+                '\tcurrentCallDecision = decision;\n'
+                '\tif (decision.action === "silent") {\n'
+                '\t\tsilentIncoming = state;\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tsilentIncoming = null;\n'
+                '\tready = false;',
+            ),
+            (
+                'function close() {\n\tsilentIncoming = null;\n\tsilentAssetsDir = null;\n\tsilentCallerSig = "";\n\tsilentCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+                'function close() {\n\tsilentIncoming = null;\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+            ),
+        )
+        for new_s, old_s in v9_reverts:
+            self.assertIn(new_s, v9_full)
+            v9_full = v9_full.replace(new_s, old_s, 1)
+        self.assertNotIn("silentCallerSig", v9_full)
+        upgraded_v10, ch_up = patch_zcall_incoming_js(v9_full)
+        self.assertTrue(ch_up)
+        self.assertEqual(upgraded_v10, patched_v10)
+        self.assertFalse(patch_zcall_incoming_js(upgraded_v10)[1])
+        js_path = Path(__file__).resolve().parent.parent / "uzalo" / "runtime" / "uzalo_attention.js"
+        with tempfile.TemporaryDirectory() as tmp:
+            settings_path = Path(tmp) / "settings.json"
+            settings_path.write_text(
+                json.dumps(
+                    {
+                        "attention": {
+                            "mode": "deep_focus",
+                            "vip_contacts": ["Mẹ"],
+                            "repeat_call_breakthrough": True,
+                            "repeat_call_window_sec": 180,
+                            "calm_call_no_focus_steal": True,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            driver = f"""
+            const assert = require('assert');
+            const vm = require('vm');
+            const {{ EventEmitter }} = require('events');
+            const {{ createAttentionController }} = require({json.dumps(str(js_path))});
+
+            let clock = 1000;
+            const ctrl = createAttentionController({{
+              settingsPath: {json.dumps(str(settings_path))},
+              inboxPath: {json.dumps(str(Path(tmp) / 'inbox.json'))},
+              nowFn: () => clock
+            }});
+
+            const createdWindows = [];
+            const createdNotifs = [];
+            class FakeBrowserWindow extends EventEmitter {{
+              constructor(opts) {{
+                super();
+                this.opts = opts;
+                this.destroyed = false;
+                this.shown = false;
+                this.shownInactive = false;
+                this.focused = false;
+                this.flashed = false;
+                this.sent = [];
+                this.webContents = new EventEmitter();
+                this.webContents.send = (ch, payload) => this.sent.push([ch, payload]);
+                createdWindows.push(this);
+              }}
+              isDestroyed() {{ return this.destroyed; }}
+              isMinimized() {{ return false; }}
+              restore() {{}}
+              show() {{ this.shown = true; }}
+              showInactive() {{ this.shownInactive = true; }}
+              focus() {{ this.focused = true; }}
+              moveTop() {{}}
+              setAlwaysOnTop() {{}}
+              setBounds() {{}}
+              setTitle() {{}}
+              flashFrame(v) {{ this.flashed = Boolean(v); }}
+              loadFile() {{ this.webContents.emit('did-finish-load'); }}
+              destroy() {{ this.destroyed = true; }}
+            }}
+            FakeBrowserWindow.getAllWindows = () => createdWindows.filter((w) => !w.destroyed);
+
+            class FakeNotification extends EventEmitter {{
+              constructor(opts) {{
+                super();
+                this.opts = opts;
+                this.closed = false;
+                this.shown = false;
+                createdNotifs.push(this);
+              }}
+              static isSupported() {{ return true; }}
+              show() {{ this.shown = true; }}
+              close() {{ this.closed = true; this.emit('close'); }}
+            }}
+
+            const sandboxGlobal = {{ __uzaloAttention: ctrl }};
+            const mod = {{ exports: {{}} }};
+            const customRequire = (name) => {{
+              if (name === 'electron') return {{ BrowserWindow: FakeBrowserWindow, Notification: FakeNotification }};
+              if (name === 'child_process') return {{ execFile: (_c, _a, _o, cb) => cb && cb(null) }};
+              return require(name);
+            }};
+            vm.runInNewContext({json.dumps(patched_v10)}, {{
+              module: mod,
+              exports: mod.exports,
+              require: customRequire,
+              process: {{ ...process, platform: 'linux' }},
+              global: sandboxGlobal
+            }});
+            const incoming = mod.exports;
+
+            // Case A: Non-VIP call in deep_focus -> no popup, posts silent low-urgency OS notification, click opens popup
+            incoming.show({{ name: 'Khách A', video: false }}, '/tmp');
+            assert.strictEqual(createdWindows.length, 0);
+            assert.strictEqual(incoming.isOpen(), true);
+            assert.strictEqual(createdNotifs.length, 1);
+            assert.strictEqual(createdNotifs[0].opts.urgency, 'low');
+            assert.ok(createdNotifs[0].opts.title.includes('Khách A'));
+
+            // Alias update for same non-VIP call does NOT falsely trigger repeat breakthrough, updates notif title
+            clock += 0.005;
+            incoming.show({{ name: 'Anh Khách A', video: false }}, '/tmp');
+            assert.strictEqual(createdWindows.length, 0);
+            assert.strictEqual(createdNotifs.length, 2);
+            assert.strictEqual(createdNotifs[0].closed, true);
+            assert.strictEqual(createdNotifs[1].opts.urgency, 'low');
+            assert.ok(createdNotifs[1].opts.title.includes('Anh Khách A'));
+
+            // Clicking the silent OS notification immediately materializes the accept popup as active
+            createdNotifs[1].emit('click');
+            assert.strictEqual(createdWindows.length, 1);
+            assert.strictEqual(createdWindows[0].shown, true);
+            assert.strictEqual(createdWindows[0].focused, true);
+            incoming.close();
+            assert.strictEqual(incoming.isOpen(), false);
+
+            // Case B: Genuine 2nd call from same non-VIP within 180s still breaks through via repeat_call_breakthrough
+            clock += 45;
+            incoming.show({{ name: 'Anh Khách A', video: false }}, '/tmp');
+            assert.strictEqual(createdWindows.length, 2);
+            assert.strictEqual(createdWindows[1].shownInactive, true);
+            incoming.close();
+
+            // Case C: 5ms getAliasName race — Frame #1 has pre-alias name (silent), Frame #2 resolves VIP alias 'Mẹ' -> opens popup!
+            clock += 100;
+            incoming.show({{ name: 'Nguyen Thi X', video: false }}, '/tmp');
+            assert.strictEqual(createdWindows.length, 2);
+            const silentVipNotif = createdNotifs[createdNotifs.length - 1];
+            assert.strictEqual(silentVipNotif.opts.urgency, 'low');
+
+            clock += 0.005;
+            incoming.show({{ name: 'Mẹ', video: false }}, '/tmp');
+            assert.strictEqual(createdWindows.length, 3);
+            assert.strictEqual(createdWindows[2].shownInactive, true);
+            assert.strictEqual(createdWindows[2].flashed, true);
+            assert.strictEqual(silentVipNotif.closed, true);
+            const upgradedVipNotif = createdNotifs[createdNotifs.length - 1];
+            assert.strictEqual(upgradedVipNotif.opts.urgency, 'critical');
+            assert.ok(upgradedVipNotif.opts.title.includes('[VIP]'));
+            assert.ok(upgradedVipNotif.opts.title.includes('Mẹ'));
+            incoming.close();
+            """
+            proc = subprocess.run(
+                [node_bin, "-e", driver], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_recent_vip_candidates_and_gtk_quick_add(self) -> None:
+        import time as _time
+        from uzalo.ui_attention import build_attention_panel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "cfg"
+            inbox = InboxStore(path=Path(tmp) / "inbox.json")
+            now = int(_time.time())
+            inbox.record_event(
+                item_id="msg:an",
+                kind="message",
+                priority="normal",
+                sender="Sếp An",
+                preview="Xem giúp báo cáo",
+                now_ts=now - 200,
+            )
+            inbox.record_event(
+                item_id="call:me",
+                kind="missed_call",
+                priority="missed_call",
+                sender="Mẹ",
+                preview="Cuộc gọi nhỡ",
+                now_ts=now - 50,
+            )
+            inbox.record_event(
+                item_id="msg:me",
+                kind="message",
+                priority="normal",
+                sender="mẹ",
+                preview="Gọi lại mẹ nhé",
+                now_ts=now - 60,
+            )
+            inbox.record_event(
+                item_id="msg:generic",
+                kind="message",
+                priority="normal",
+                sender="Ualo",
+                preview="System",
+                now_ts=now - 40,
+            )
+            inbox.dismiss_item("msg:an", now_ts=now - 190)
+
+            # Most recent first, deduplicated across call+message, generic ignored, dismissed <24h kept
+            cands = list_recent_vip_candidates(inbox, [], now_ts=now)
+            self.assertEqual(
+                cands,
+                [
+                    {"sender": "Mẹ", "kind": "missed_call"},
+                    {"sender": "Sếp An", "kind": "message"},
+                ],
+            )
+            # Diacritic-insensitive exclusion when already covered by VIP list
+            filtered = list_recent_vip_candidates(inbox, ["sep an"], now_ts=now)
+            self.assertEqual(filtered, [{"sender": "Mẹ", "kind": "missed_call"}])
+
+            # Headless GTK 3 quick-add saves to settings and removes added sender from popover
+            os.environ.setdefault("GDK_BACKEND", "wayland,x11")
+            import gi
+
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk
+
+            store = SettingsStore(config_dir=cfg_dir)
+            panel = build_attention_panel(settings_store=store, inbox_store=inbox)
+            win = Gtk.Window()
+            win.add(panel.root)
+            panel.root.show_all()
+
+            initial = panel._refresh_recent_vip_menu()
+            self.assertEqual([c["sender"] for c in initial], ["Mẹ", "Sếp An"])
+            panel._add_vip_contact("Mẹ")
+            self.assertEqual(
+                SettingsStore(config_dir=cfg_dir).settings.attention.vip_contacts,
+                ["Mẹ"],
+            )
+            self.assertEqual(panel._vip_entry.get_text(), "Mẹ")
+            remaining = panel._refresh_recent_vip_menu()
+            self.assertEqual([c["sender"] for c in remaining], ["Sếp An"])
+            win.destroy()
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ PRIORITY_RANK: dict[str, int] = {
 
 _DISMISSED_TTL_SEC = 24 * 3600
 _MAX_INBOX_ITEMS = 50
+_GENERIC_SENDERS: frozenset[str] = frozenset({"", "ualo", "zalo", "ai do", "someone"})
 
 
 def normalize_match_text(text: str) -> str:
@@ -47,6 +48,36 @@ def parse_csv_terms(raw: str) -> list[str]:
         return []
     parts = [part.strip() for part in raw.replace("\n", ",").split(",")]
     return _sanitize_terms(parts, [])
+
+
+def list_recent_vip_candidates(
+    inbox_store: InboxStore,
+    current_vips: list[str],
+    *,
+    limit: int = 8,
+    now_ts: int | None = None,
+) -> list[dict[str, str]]:
+    """Return deduplicated recent notification/call senders not yet covered by current_vips."""
+    norm_vips = [
+        norm for raw in current_vips if (norm := normalize_match_text(raw))
+    ]
+    items = inbox_store.list_items(include_dismissed=True, now_ts=now_ts)
+    items.sort(key=lambda it: -int(it.get("last_ts") or 0))
+    seen: set[str] = set()
+    candidates: list[dict[str, str]] = []
+    for entry in items:
+        sender = " ".join(str(entry.get("sender") or "").strip().split())
+        norm_sender = normalize_match_text(sender)
+        if not norm_sender or norm_sender in _GENERIC_SENDERS or norm_sender in seen:
+            continue
+        if any(vip in norm_sender for vip in norm_vips):
+            continue
+        seen.add(norm_sender)
+        kind = "missed_call" if entry.get("kind") == "missed_call" else "message"
+        candidates.append({"sender": sender, "kind": kind})
+        if len(candidates) >= max(1, int(limit)):
+            break
+    return candidates
 
 
 def parse_checkin_times(

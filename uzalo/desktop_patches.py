@@ -395,9 +395,18 @@ const _NOTIFY_SOUND_FILES = [
     + _INCOMING_AUX_CONSTS
     + """
 let incomingNotif = null;
+let incomingNotifCaller = "";
 let silentIncoming = null;
+let silentAssetsDir = null;
+let silentCallerSig = "";
+let silentCallerKey = "";
 let currentCallDecision = null;
 const missedNotifs = new Set();
+function getCallerSig(state) {
+\tconst n = state && state.name ? String(state.name).trim() : "";
+\tconst inv = state && state.inviter ? String(state.inviter).trim() : "";
+\treturn `${n}|${inv}`;
+}
 function getDesktopEntry() {
 \tconst raw = String(process.env.ZALO_DESKTOP_FILE || "ualo.desktop").trim();
 \tif (!raw) return "ualo.desktop";
@@ -452,6 +461,7 @@ function focusMainWindow() {
 }
 function closeIncomingOsNotification() {
 \tsetLauncherUrgent(false);
+\tincomingNotifCaller = "";
 \tif (!incomingNotif) return;
 \tconst notif = incomingNotif;
 \tincomingNotif = null;
@@ -471,7 +481,8 @@ function formatCallDesc(state) {
 }
 function showIncomingOsNotification(state, assetsDir, callDecision) {
 \tcloseIncomingOsNotification();
-\tif (!callDecision || callDecision.action === "active" || callDecision.priority === "vip" || callDecision.priority === "critical") {
+\tconst isSilent = Boolean(callDecision && callDecision.action === "silent");
+\tif (!isSilent && (!callDecision || callDecision.action === "active" || callDecision.priority === "vip" || callDecision.priority === "critical")) {
 \t\tsetLauncherUrgent(true);
 \t}
 \ttry {
@@ -483,16 +494,19 @@ function showIncomingOsNotification(state, assetsDir, callDecision) {
 \t\tlet prefix = "";
 \t\tif (callDecision && callDecision.isRepeatBreakthrough) prefix = locale === "en" ? "[Repeat Urgent] " : "[Gọi lặp khẩn] ";
 \t\telse if (callDecision && callDecision.priority === "vip") prefix = "[VIP] ";
-\t\tconst titlePrefix = locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ";
+\t\tconst titlePrefix = isSilent
+\t\t\t? (locale === "en" ? "Incoming call (silent) — " : "Cuộc gọi đến (im lặng) — ")
+\t\t\t: (locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ");
 \t\tconst notif = new Notification({
 \t\t\ttitle: `${prefix}${titlePrefix}${caller}`,
 \t\t\tbody: `${desc} · ${actionHint}`,
 \t\t\ticon: resolveBrandIcon(assetsDir),
-\t\t\turgency: "critical",
+\t\t\t...(isSilent ? { urgency: "low" } : { urgency: "critical" }),
 \t\t\ttimeoutType: "never",
 \t\t\tsilent: true
 \t\t});
 \t\tincomingNotif = notif;
+\t\tincomingNotifCaller = state && state.name ? String(state.name) : "";
 \t\tnotif.on("click", () => {
 \t\t\tif (win && !win.isDestroyed()) {
 \t\t\t\tif (win.isMinimized()) win.restore();
@@ -500,12 +514,23 @@ function showIncomingOsNotification(state, assetsDir, callDecision) {
 \t\t\t\twin.setAlwaysOnTop(true, "screen-saver");
 \t\t\t\twin.moveTop();
 \t\t\t\twin.focus();
+\t\t\t} else if (silentIncoming) {
+\t\t\t\tconst targetState = silentIncoming;
+\t\t\t\tconst targetAssets = silentAssetsDir || assetsDir;
+\t\t\t\tsilentIncoming = null;
+\t\t\t\tsilentAssetsDir = null;
+\t\t\t\tsilentCallerSig = "";
+\t\t\t\tsilentCallerKey = "";
+\t\t\t\tshow(targetState, targetAssets, { ...(currentCallDecision || {}), action: "active" });
 \t\t\t} else {
 \t\t\t\tfocusMainWindow();
 \t\t\t}
 \t\t});
 \t\tnotif.on("close", () => {
-\t\t\tif (incomingNotif === notif) incomingNotif = null;
+\t\t\tif (incomingNotif === notif) {
+\t\t\t\tincomingNotif = null;
+\t\t\t\tincomingNotifCaller = "";
+\t\t\t}
 \t\t});
 \t\tnotif.show();
 \t} catch (_) {}
@@ -565,30 +590,67 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
         _INCOMING_HELPERS,
     ),
     (
+        "function show(state, assetsDir) {",
+        "function show(state, assetsDir, forcedDecision) {",
+    ),
+    (
         "\tif (win && !win.isDestroyed()) {\n"
         "\t\twin.setBounds(place(state));\n"
         '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
         "\t\treturn;\n"
         "\t}\n"
         "\tready = false;",
-        "\tif (silentIncoming) {\n"
+        "\tif (!forcedDecision && silentIncoming) {\n"
+        "\t\tconst prevSig = silentCallerSig;\n"
+        "\t\tconst prevKey = silentCallerKey;\n"
+        "\t\tconst nextSig = getCallerSig(state);\n"
         "\t\tsilentIncoming = state;\n"
-        "\t\treturn;\n"
+        "\t\tsilentAssetsDir = assetsDir || silentAssetsDir;\n"
+        "\t\tif (nextSig === prevSig) return;\n"
+        "\t\tsilentCallerSig = nextSig;\n"
+        "\t\tconst reDecision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === \"function\"\n"
+        "\t\t\t? global.__uzaloAttention.evaluateIncomingCall(state, { recheck: true, prevCallerKey: prevKey })\n"
+        '\t\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false };\n'
+        "\t\tcurrentCallDecision = reDecision;\n"
+        "\t\tsilentCallerKey = (reDecision && reDecision.callerKey) || silentCallerKey;\n"
+        '\t\tif (reDecision.action === "silent") {\n'
+        "\t\t\tshowIncomingOsNotification(state, silentAssetsDir, reDecision);\n"
+        "\t\t\treturn;\n"
+        "\t\t}\n"
+        "\t\tsilentIncoming = null;\n"
+        "\t\tsilentAssetsDir = null;\n"
+        '\t\tsilentCallerSig = "";\n'
+        '\t\tsilentCallerKey = "";\n'
+        "\t\tcloseIncomingOsNotification();\n"
+        "\t\tforcedDecision = reDecision;\n"
         "\t}\n"
         "\tif (win && !win.isDestroyed()) {\n"
         "\t\twin.setBounds(place(state));\n"
         '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+        '\t\tconst nextCaller = state && state.name ? String(state.name) : "";\n'
+        "\t\tif (incomingNotif && nextCaller && nextCaller !== incomingNotifCaller) {\n"
+        "\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n"
+        "\t\t}\n"
         "\t\treturn;\n"
         "\t}\n"
-        "\tconst decision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === \"function\"\n"
-        "\t\t? global.__uzaloAttention.evaluateIncomingCall(state)\n"
-        '\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false };\n'
+        "\tconst decision = forcedDecision || (\n"
+        "\t\tglobal.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === \"function\"\n"
+        "\t\t\t? global.__uzaloAttention.evaluateIncomingCall(state)\n"
+        '\t\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false }\n'
+        "\t);\n"
         "\tcurrentCallDecision = decision;\n"
         '\tif (decision.action === "silent") {\n'
         "\t\tsilentIncoming = state;\n"
+        "\t\tsilentAssetsDir = assetsDir;\n"
+        "\t\tsilentCallerSig = getCallerSig(state);\n"
+        '\t\tsilentCallerKey = (decision && decision.callerKey) || "";\n'
+        "\t\tshowIncomingOsNotification(state, assetsDir, decision);\n"
         "\t\treturn;\n"
         "\t}\n"
         "\tsilentIncoming = null;\n"
+        "\tsilentAssetsDir = null;\n"
+        '\tsilentCallerSig = "";\n'
+        '\tsilentCallerKey = "";\n'
         "\tready = false;",
     ),
     (
@@ -637,7 +699,7 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         "function close() {",
-        "function close() {\n\tsilentIncoming = null;\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();",
+        'function close() {\n\tsilentIncoming = null;\n\tsilentAssetsDir = null;\n\tsilentCallerSig = "";\n\tsilentCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
     ),
     (
         '\t\twin.setTitle("Zalo: " + translate("incoming"));',
@@ -1169,6 +1231,229 @@ def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
                 _NOTIFY_MISSED_TAIL + "\n" + _OUTGOING_FAILURE_FN,
                 1,
             ).replace(legacy_exports, upgraded_exports, 1)
+    if "let silentIncoming = null;" in updated and "silentCallerSig" not in updated:
+        v9_pairs: tuple[tuple[str, str], ...] = (
+            (
+                "let incomingNotif = null;\n"
+                "let silentIncoming = null;\n"
+                "let currentCallDecision = null;\n"
+                "const missedNotifs = new Set();",
+                "let incomingNotif = null;\n"
+                'let incomingNotifCaller = "";\n'
+                "let silentIncoming = null;\n"
+                "let silentAssetsDir = null;\n"
+                'let silentCallerSig = "";\n'
+                'let silentCallerKey = "";\n'
+                "let currentCallDecision = null;\n"
+                "const missedNotifs = new Set();\n"
+                "function getCallerSig(state) {\n"
+                '\tconst n = state && state.name ? String(state.name).trim() : "";\n'
+                '\tconst inv = state && state.inviter ? String(state.inviter).trim() : "";\n'
+                "\treturn `${n}|${inv}`;\n"
+                "}",
+            ),
+            (
+                "function closeIncomingOsNotification() {\n"
+                "\tsetLauncherUrgent(false);\n"
+                "\tif (!incomingNotif) return;",
+                "function closeIncomingOsNotification() {\n"
+                "\tsetLauncherUrgent(false);\n"
+                '\tincomingNotifCaller = "";\n'
+                "\tif (!incomingNotif) return;",
+            ),
+            (
+                "function showIncomingOsNotification(state, assetsDir, callDecision) {\n"
+                "\tcloseIncomingOsNotification();\n"
+                '\tif (!callDecision || callDecision.action === "active" || callDecision.priority === "vip" || callDecision.priority === "critical") {\n'
+                "\t\tsetLauncherUrgent(true);\n"
+                "\t}\n"
+                "\ttry {\n"
+                '\t\tconst { Notification } = require("electron");\n'
+                "\t\tif (!Notification || !Notification.isSupported()) return;\n"
+                '\t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");\n'
+                "\t\tconst desc = formatCallDesc(state);\n"
+                '\t\tconst actionHint = locale === "en" ? "Click to open call window" : "Nhấn để mở cửa sổ nghe máy";\n'
+                '\t\tlet prefix = "";\n'
+                '\t\tif (callDecision && callDecision.isRepeatBreakthrough) prefix = locale === "en" ? "[Repeat Urgent] " : "[Gọi lặp khẩn] ";\n'
+                '\t\telse if (callDecision && callDecision.priority === "vip") prefix = "[VIP] ";\n'
+                '\t\tconst titlePrefix = locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ";\n'
+                "\t\tconst notif = new Notification({\n"
+                "\t\t\ttitle: `${prefix}${titlePrefix}${caller}`,\n"
+                "\t\t\tbody: `${desc} · ${actionHint}`,\n"
+                "\t\t\ticon: resolveBrandIcon(assetsDir),\n"
+                '\t\t\turgency: "critical",\n'
+                '\t\t\ttimeoutType: "never",\n'
+                "\t\t\tsilent: true\n"
+                "\t\t});\n"
+                "\t\tincomingNotif = notif;\n"
+                '\t\tnotif.on("click", () => {\n'
+                "\t\t\tif (win && !win.isDestroyed()) {\n"
+                "\t\t\t\tif (win.isMinimized()) win.restore();\n"
+                "\t\t\t\twin.show();\n"
+                '\t\t\t\twin.setAlwaysOnTop(true, "screen-saver");\n'
+                "\t\t\t\twin.moveTop();\n"
+                "\t\t\t\twin.focus();\n"
+                "\t\t\t} else {\n"
+                "\t\t\t\tfocusMainWindow();\n"
+                "\t\t\t}\n"
+                "\t\t});\n"
+                '\t\tnotif.on("close", () => {\n'
+                "\t\t\tif (incomingNotif === notif) incomingNotif = null;\n"
+                "\t\t});\n"
+                "\t\tnotif.show();\n"
+                "\t} catch (_) {}\n"
+                "}",
+                "function showIncomingOsNotification(state, assetsDir, callDecision) {\n"
+                "\tcloseIncomingOsNotification();\n"
+                '\tconst isSilent = Boolean(callDecision && callDecision.action === "silent");\n'
+                '\tif (!isSilent && (!callDecision || callDecision.action === "active" || callDecision.priority === "vip" || callDecision.priority === "critical")) {\n'
+                "\t\tsetLauncherUrgent(true);\n"
+                "\t}\n"
+                "\ttry {\n"
+                '\t\tconst { Notification } = require("electron");\n'
+                "\t\tif (!Notification || !Notification.isSupported()) return;\n"
+                '\t\tconst caller = state && state.name ? String(state.name) : translate("unknownCaller");\n'
+                "\t\tconst desc = formatCallDesc(state);\n"
+                '\t\tconst actionHint = locale === "en" ? "Click to open call window" : "Nhấn để mở cửa sổ nghe máy";\n'
+                '\t\tlet prefix = "";\n'
+                '\t\tif (callDecision && callDecision.isRepeatBreakthrough) prefix = locale === "en" ? "[Repeat Urgent] " : "[Gọi lặp khẩn] ";\n'
+                '\t\telse if (callDecision && callDecision.priority === "vip") prefix = "[VIP] ";\n'
+                "\t\tconst titlePrefix = isSilent\n"
+                '\t\t\t? (locale === "en" ? "Incoming call (silent) — " : "Cuộc gọi đến (im lặng) — ")\n'
+                '\t\t\t: (locale === "en" ? "Incoming call — " : "Cuộc gọi đến — ");\n'
+                "\t\tconst notif = new Notification({\n"
+                "\t\t\ttitle: `${prefix}${titlePrefix}${caller}`,\n"
+                "\t\t\tbody: `${desc} · ${actionHint}`,\n"
+                "\t\t\ticon: resolveBrandIcon(assetsDir),\n"
+                '\t\t\t...(isSilent ? { urgency: "low" } : { urgency: "critical" }),\n'
+                '\t\t\ttimeoutType: "never",\n'
+                "\t\t\tsilent: true\n"
+                "\t\t});\n"
+                "\t\tincomingNotif = notif;\n"
+                '\t\tincomingNotifCaller = state && state.name ? String(state.name) : "";\n'
+                '\t\tnotif.on("click", () => {\n'
+                "\t\t\tif (win && !win.isDestroyed()) {\n"
+                "\t\t\t\tif (win.isMinimized()) win.restore();\n"
+                "\t\t\t\twin.show();\n"
+                '\t\t\t\twin.setAlwaysOnTop(true, "screen-saver");\n'
+                "\t\t\t\twin.moveTop();\n"
+                "\t\t\t\twin.focus();\n"
+                "\t\t\t} else if (silentIncoming) {\n"
+                "\t\t\t\tconst targetState = silentIncoming;\n"
+                "\t\t\t\tconst targetAssets = silentAssetsDir || assetsDir;\n"
+                "\t\t\t\tsilentIncoming = null;\n"
+                "\t\t\t\tsilentAssetsDir = null;\n"
+                '\t\t\t\tsilentCallerSig = "";\n'
+                '\t\t\t\tsilentCallerKey = "";\n'
+                '\t\t\t\tshow(targetState, targetAssets, { ...(currentCallDecision || {}), action: "active" });\n'
+                "\t\t\t} else {\n"
+                "\t\t\t\tfocusMainWindow();\n"
+                "\t\t\t}\n"
+                "\t\t});\n"
+                '\t\tnotif.on("close", () => {\n'
+                "\t\t\tif (incomingNotif === notif) {\n"
+                "\t\t\t\tincomingNotif = null;\n"
+                '\t\t\t\tincomingNotifCaller = "";\n'
+                "\t\t\t}\n"
+                "\t\t});\n"
+                "\t\tnotif.show();\n"
+                "\t} catch (_) {}\n"
+                "}",
+            ),
+            (
+                "function show(state, assetsDir) {",
+                "function show(state, assetsDir, forcedDecision) {",
+            ),
+            (
+                "\tif (silentIncoming) {\n"
+                "\t\tsilentIncoming = state;\n"
+                "\t\treturn;\n"
+                "\t}\n"
+                "\tif (win && !win.isDestroyed()) {\n"
+                "\t\twin.setBounds(place(state));\n"
+                '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                "\t\treturn;\n"
+                "\t}\n"
+                "\tconst decision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === \"function\"\n"
+                "\t\t? global.__uzaloAttention.evaluateIncomingCall(state)\n"
+                '\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false };\n'
+                "\tcurrentCallDecision = decision;\n"
+                '\tif (decision.action === "silent") {\n'
+                "\t\tsilentIncoming = state;\n"
+                "\t\treturn;\n"
+                "\t}\n"
+                "\tsilentIncoming = null;\n"
+                "\tready = false;",
+                "\tif (!forcedDecision && silentIncoming) {\n"
+                "\t\tconst prevSig = silentCallerSig;\n"
+                "\t\tconst prevKey = silentCallerKey;\n"
+                "\t\tconst nextSig = getCallerSig(state);\n"
+                "\t\tsilentIncoming = state;\n"
+                "\t\tsilentAssetsDir = assetsDir || silentAssetsDir;\n"
+                "\t\tif (nextSig === prevSig) return;\n"
+                "\t\tsilentCallerSig = nextSig;\n"
+                "\t\tconst reDecision = global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === \"function\"\n"
+                "\t\t\t? global.__uzaloAttention.evaluateIncomingCall(state, { recheck: true, prevCallerKey: prevKey })\n"
+                '\t\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false };\n'
+                "\t\tcurrentCallDecision = reDecision;\n"
+                "\t\tsilentCallerKey = (reDecision && reDecision.callerKey) || silentCallerKey;\n"
+                '\t\tif (reDecision.action === "silent") {\n'
+                "\t\t\tshowIncomingOsNotification(state, silentAssetsDir, reDecision);\n"
+                "\t\t\treturn;\n"
+                "\t\t}\n"
+                "\t\tsilentIncoming = null;\n"
+                "\t\tsilentAssetsDir = null;\n"
+                '\t\tsilentCallerSig = "";\n'
+                '\t\tsilentCallerKey = "";\n'
+                "\t\tcloseIncomingOsNotification();\n"
+                "\t\tforcedDecision = reDecision;\n"
+                "\t}\n"
+                "\tif (win && !win.isDestroyed()) {\n"
+                "\t\twin.setBounds(place(state));\n"
+                '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                '\t\tconst nextCaller = state && state.name ? String(state.name) : "";\n'
+                "\t\tif (incomingNotif && nextCaller && nextCaller !== incomingNotifCaller) {\n"
+                "\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n"
+                "\t\t}\n"
+                "\t\treturn;\n"
+                "\t}\n"
+                "\tconst decision = forcedDecision || (\n"
+                "\t\tglobal.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === \"function\"\n"
+                "\t\t\t? global.__uzaloAttention.evaluateIncomingCall(state)\n"
+                '\t\t\t: { action: "calm", priority: "normal", reason: "", isRepeatBreakthrough: false }\n'
+                "\t);\n"
+                "\tcurrentCallDecision = decision;\n"
+                '\tif (decision.action === "silent") {\n'
+                "\t\tsilentIncoming = state;\n"
+                "\t\tsilentAssetsDir = assetsDir;\n"
+                "\t\tsilentCallerSig = getCallerSig(state);\n"
+                '\t\tsilentCallerKey = (decision && decision.callerKey) || "";\n'
+                "\t\tshowIncomingOsNotification(state, assetsDir, decision);\n"
+                "\t\treturn;\n"
+                "\t}\n"
+                "\tsilentIncoming = null;\n"
+                "\tsilentAssetsDir = null;\n"
+                '\tsilentCallerSig = "";\n'
+                '\tsilentCallerKey = "";\n'
+                "\tready = false;",
+            ),
+            (
+                "function close() {\n"
+                "\tsilentIncoming = null;\n"
+                "\tcurrentCallDecision = null;\n"
+                "\tcloseIncomingOsNotification();",
+                "function close() {\n"
+                "\tsilentIncoming = null;\n"
+                "\tsilentAssetsDir = null;\n"
+                '\tsilentCallerSig = "";\n'
+                '\tsilentCallerKey = "";\n'
+                "\tcurrentCallDecision = null;\n"
+                "\tcloseIncomingOsNotification();",
+            ),
+        )
+        updated, _ = _apply_exact_replacements(
+            updated, v9_pairs, "build/plugins/zcall/incoming.js (v9->v10)"
+        )
     updated, _ = _apply_exact_replacements(
         updated, _ZCALL_INCOMING_PAIRS, "build/plugins/zcall/incoming.js"
     )

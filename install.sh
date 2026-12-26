@@ -73,7 +73,7 @@ fi
 # Extract verified AppImage when stamp changes and apply Ualo Option C brand icons & patches
 APPDIR_PATH="$DESKTOP_DIR/appdir"
 STAMP_FILE="$APPDIR_PATH/.ualo-source-sha256"
-APPDIR_STAMP="${EXPECTED_SHA256}:patch-v9"
+APPDIR_STAMP="${EXPECTED_SHA256}:patch-v10"
 if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$APPDIR_STAMP" ]]; then
   echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá Ualo..."
   STAGE_DIR="$DESKTOP_DIR/.extract-tmp"

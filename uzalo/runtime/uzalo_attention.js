@@ -806,19 +806,38 @@ function createAttentionController(options = {}) {
 		};
 	}
 
-	function evaluateIncomingCall(state = {}) {
+	function evaluateIncomingCall(state = {}, opts = {}) {
 		const now = nowFn();
 		const { mode, cfg } = effectiveMode(now);
 		const caller = String((state && state.name) || "");
 		const inviter = String((state && state.inviter) || "");
 		const callerKey = normalizeMatchText(caller || inviter) || "unknown";
 		const windowSec = Math.max(30, cfg.repeat_call_window_sec);
-		const history = (callHistory.get(callerKey) || []).filter((ts) => now - ts <= windowSec);
-		const priorCount = history.length;
-		history.push(now);
-		callHistory.set(callerKey, history);
+		const isRecheck = Boolean(opts && opts.recheck);
+		const prevCallerKey = isRecheck && typeof opts.prevCallerKey === "string" ? opts.prevCallerKey : "";
 
-		const isRepeat = Boolean(cfg.repeat_call_breakthrough && priorCount >= 1);
+		let priorCount = 0;
+		if (isRecheck && prevCallerKey && callerKey === prevCallerKey) {
+			const existing = (callHistory.get(callerKey) || []).filter((ts) => now - ts <= windowSec);
+			priorCount = Math.max(0, existing.length - 1);
+			callHistory.set(callerKey, existing);
+		} else {
+			if (isRecheck && prevCallerKey === "unknown" && callerKey !== "unknown") {
+				const prevHist = callHistory.get("unknown");
+				if (prevHist && prevHist.length > 0) {
+					prevHist.pop();
+					if (prevHist.length === 0) callHistory.delete("unknown");
+				}
+			}
+			const history = (callHistory.get(callerKey) || []).filter((ts) => now - ts <= windowSec);
+			priorCount = history.length;
+			if (!isRecheck || callerKey !== "unknown") {
+				history.push(now);
+				callHistory.set(callerKey, history);
+			}
+		}
+
+		const isRepeat = Boolean(cfg.repeat_call_breakthrough && callerKey !== "unknown" && priorCount >= 1);
 		const vipHit = matchesAny([caller, inviter], cfg.vip_contacts);
 
 		let priority = "normal";
@@ -832,14 +851,15 @@ function createAttentionController(options = {}) {
 		}
 
 		if (mode === "active") {
-			return { action: "active", priority, reason, isRepeatBreakthrough: isRepeat };
+			return { action: "active", priority, reason, isRepeatBreakthrough: isRepeat, callerKey };
 		}
 		if (mode === "calm") {
 			return {
 				action: cfg.calm_call_no_focus_steal ? "calm" : "active",
 				priority,
 				reason,
-				isRepeatBreakthrough: isRepeat
+				isRepeatBreakthrough: isRepeat,
+				callerKey
 			};
 		}
 		if (vipHit || isRepeat) {
@@ -847,14 +867,16 @@ function createAttentionController(options = {}) {
 				action: cfg.calm_call_no_focus_steal ? "calm" : "active",
 				priority,
 				reason,
-				isRepeatBreakthrough: isRepeat
+				isRepeatBreakthrough: isRepeat,
+				callerKey
 			};
 		}
 		return {
 			action: "silent",
 			priority,
 			reason: "Đã lưu vào Tóm tắt giờ nghỉ",
-			isRepeatBreakthrough: false
+			isRepeatBreakthrough: false,
+			callerKey
 		};
 	}
 
