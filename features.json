@@ -110,8 +110,7 @@
       "cost_tier": "free",
       "state": "active",
       "paths": [
-        "uzalo/injected.py",
-        "uzalo/app.py"
+        "uzalo/injected.py"
       ]
     },
     "launcher_badge_sync": {
@@ -119,12 +118,11 @@
       "cost_tier": "free",
       "state": "active",
       "paths": [
-        "uzalo/desktop_patches.py",
-        "uzalo/app.py"
+        "uzalo/desktop_patches.py"
       ]
     },
     "brand_icon_rebranding": {
-      "criticality": "optional",
+      "criticality": "vital_rare",
       "cost_tier": "free",
       "state": "active",
       "paths": [

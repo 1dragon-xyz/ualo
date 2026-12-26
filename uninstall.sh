@@ -10,7 +10,7 @@ for arg in "$@"; do
     -h|--help)
       echo "Usage: ./uninstall.sh [--purge]"
       echo "  (default)  Remove Ualo launcher, CLI, and icons while keeping user data."
-      echo "  --purge    Also remove ~/.config/ualo, ~/.local/share/ualo, and ~/.cache/ualo."
+      echo "  --purge    Also remove ~/.config/ualo, ~/.local/share/ualo, ~/.local/state/ualo, and ~/.cache/ualo."
       exit 0
       ;;
     *)
@@ -57,9 +57,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 if [[ "$PURGE" -eq 1 ]]; then
-  rm -rf "$HOME/.config/ualo" "$HOME/.local/share/ualo" "$HOME/.cache/ualo"
+  rm -rf "$HOME/.config/ualo" "$HOME/.local/share/ualo" "$HOME/.local/state/ualo" "$HOME/.cache/ualo"
   echo "Đã gỡ bỏ Ualo cùng cấu hình/cache ứng dụng."
   echo "Lưu ý: Dữ liệu đăng nhập Zalo Desktop tại $HOME/.config/ZaloData được giữ nguyên để an toàn; hãy tự xóa thủ công nếu muốn đăng xuất hoàn toàn."
 else
-  echo "Đã gỡ launcher và lệnh ualo (giữ nguyên dữ liệu tại ~/.config/ualo, ~/.local/share/ualo, ~/.cache/ualo và ~/.config/ZaloData)."
+  echo "Đã gỡ launcher và lệnh ualo (giữ nguyên dữ liệu tại ~/.config/ualo, ~/.local/share/ualo, ~/.local/state/ualo, ~/.cache/ualo và ~/.config/ZaloData)."
 fi

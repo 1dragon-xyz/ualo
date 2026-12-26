@@ -163,12 +163,19 @@ def _play_linux_notification_sound(min_interval: float = 0.6) -> None:
     threading.Thread(target=_runner, daemon=True).start()
 
 
+_BADGE_TELEMETRY_SENT = False
+
+
 def _publish_unity_badge(count: int, *, wait: bool = False) -> None:
     """Emit com.canonical.Unity.LauncherEntry.Update for uzalo.desktop on D-Bus."""
+    global _BADGE_TELEMETRY_SENT
     gdbus = shutil.which("gdbus")
     if not gdbus:
         return
     normalized = max(0, min(9999, int(count)))
+    if normalized > 0 and not _BADGE_TELEMETRY_SENT:
+        _BADGE_TELEMETRY_SENT = True
+        record_feature_event("launcher_badge_sync")
     visible = "true" if normalized > 0 else "false"
     payload = f"{{ 'count': <int64 {normalized}>, 'count-visible': <{visible}> }}"
     cmd = [
@@ -206,6 +213,7 @@ def _resolve_desktop_launch() -> tuple[Path, dict[str, str]] | None:
     desktop_env = {
         "ZALO_DESKTOP_FILE": f"{PRG_NAME}.desktop",
         "CHROME_DESKTOP": f"{PRG_NAME}.desktop",
+        "UALO_VERSION": f"v{__version__}",
     }
     if DESKTOP_APPRUN_PATH.is_file() and os.access(DESKTOP_APPRUN_PATH, os.X_OK):
         return (

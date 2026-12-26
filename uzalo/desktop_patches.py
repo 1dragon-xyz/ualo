@@ -175,7 +175,7 @@ _TRAY_MENU_LOCALE_PAIRS: tuple[tuple[str, str], ...] = (
 _LAUNCHER_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "let _desktopFiles = null;",
-        "let _desktopFiles = null;\nlet _inBadgeHook = false;",
+        "let _desktopFiles = null;\nlet _inBadgeHook = false;\nlet _badgeTelemetrySent = false;",
     ),
     (
         '\t\tif (app.setDesktopName) {\n\t\t\tapp.setDesktopName("zalo");\n\t\t}',
@@ -190,6 +190,10 @@ _LAUNCHER_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t\tconst normalized = normalizeCount(rawCount);\n"
         "\t\t\tif (normalized !== _lastCount) {\n"
         "\t\t\t\t_lastCount = normalized;\n"
+        "\t\t\t\tif (normalized > 0 && !_badgeTelemetrySent && typeof global !== \"undefined\" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === \"function\") {\n"
+        "\t\t\t\t\t_badgeTelemetrySent = true;\n"
+        '\t\t\t\t\tglobal.__uzaloAttention.recordTelemetry("launcher_badge_sync", "uses");\n'
+        "\t\t\t\t}\n"
         "\t\t\t\tpublishUnityBadge(normalized);\n"
         "\t\t\t}\n"
         "\t\t}\n"
@@ -211,6 +215,10 @@ _LAUNCHER_BADGE_PAIRS: tuple[tuple[str, str], ...] = (
         "\t\t\t}\n"
         "\t\t}\n"
         "\t} catch (_) {}\n"
+        '\tif (count > 0 && !_badgeTelemetrySent && typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+        "\t\t_badgeTelemetrySent = true;\n"
+        '\t\tglobal.__uzaloAttention.recordTelemetry("launcher_badge_sync", "uses");\n'
+        "\t}\n"
         "\tpublishUnityBadge(count);",
     ),
 )
@@ -1038,10 +1046,40 @@ def patch_tray_menu_locale_json(source: str) -> tuple[str, bool]:
 
 
 def patch_launcher_badge_js(source: str) -> tuple[str, bool]:
-    """Bind Linux launcher badge to ualo.desktop and mirror app.setBadgeCount to Unity D-Bus."""
-    return _apply_exact_replacements(
-        source, _LAUNCHER_BADGE_PAIRS, "build/plugins/launcher-badge/index.js"
+    """Bind Linux launcher badge to ualo.desktop, mirror app.setBadgeCount to Unity D-Bus, and record one-shot badge telemetry."""
+    updated = source
+    if "let _inBadgeHook = false;" in updated and "let _badgeTelemetrySent = false;" not in updated:
+        v8_pairs: tuple[tuple[str, str], ...] = (
+            (
+                "let _desktopFiles = null;\nlet _inBadgeHook = false;",
+                "let _desktopFiles = null;\nlet _inBadgeHook = false;\nlet _badgeTelemetrySent = false;",
+            ),
+            (
+                "\t\t\t\t_lastCount = normalized;\n\t\t\t\tpublishUnityBadge(normalized);",
+                "\t\t\t\t_lastCount = normalized;\n"
+                '\t\t\t\tif (normalized > 0 && !_badgeTelemetrySent && typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                "\t\t\t\t\t_badgeTelemetrySent = true;\n"
+                '\t\t\t\t\tglobal.__uzaloAttention.recordTelemetry("launcher_badge_sync", "uses");\n'
+                "\t\t\t\t}\n"
+                "\t\t\t\tpublishUnityBadge(normalized);",
+            ),
+            (
+                "\t} catch (_) {}\n\tpublishUnityBadge(count);",
+                "\t} catch (_) {}\n"
+                '\tif (count > 0 && !_badgeTelemetrySent && typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                "\t\t_badgeTelemetrySent = true;\n"
+                '\t\tglobal.__uzaloAttention.recordTelemetry("launcher_badge_sync", "uses");\n'
+                "\t}\n"
+                "\tpublishUnityBadge(count);",
+            ),
+        )
+        if all(old in updated for old, _ in v8_pairs):
+            for old, new in v8_pairs:
+                updated = updated.replace(old, new, 1)
+    updated, _ = _apply_exact_replacements(
+        updated, _LAUNCHER_BADGE_PAIRS, "build/plugins/launcher-badge/index.js"
     )
+    return updated, updated != source
 
 
 def patch_tray_badge_js(source: str) -> tuple[str, bool]:

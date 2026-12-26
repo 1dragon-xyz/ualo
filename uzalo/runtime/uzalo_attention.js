@@ -209,6 +209,9 @@ function isoWeekKeyUtc(date) {
 function atomicWriteJson(filePath, payload) {
 	const dir = path.dirname(filePath);
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	try {
+		fs.chmodSync(dir, 0o700);
+	} catch (_) {}
 	const tmpPath = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
 	const serialized = JSON.stringify(payload, null, 2) + "\n";
 	try {
@@ -352,7 +355,9 @@ function createAttentionController(options = {}) {
 				? path.join(path.dirname(options.inboxPath), "telemetry.json")
 				: path.join(homeDir, ".local", "state", "ualo", "telemetry.json")
 	);
-	const telemetryVersion = typeof options.version === "string" && options.version ? options.version : "v0.1.0";
+	const explicitVersion = typeof options.version === "string" && options.version
+		? options.version
+		: String(process.env.UALO_VERSION || "").trim();
 	const nowFn = typeof options.nowFn === "function" ? options.nowFn : () => Date.now() / 1000;
 	const execFileFn = typeof options.execFileFn === "function" ? options.execFileFn : defaultSoundExecutor;
 	const spawnFn = typeof options.spawnFn === "function" ? options.spawnFn : spawn;
@@ -952,8 +957,9 @@ function createAttentionController(options = {}) {
 			rec[kind] = prev + 1;
 			rec.distinct_users = 1;
 			rec.last_used_at = ts;
+			const effVersion = explicitVersion || (typeof wk.version === "string" && wk.version ? wk.version : "v0.1.0");
 			feats[featureId] = rec;
-			weeks[wkKey] = { version: telemetryVersion, active_users: 1, features: feats };
+			weeks[wkKey] = { version: effVersion, active_users: 1, features: feats };
 			const sortedWks = Object.keys(weeks).sort();
 			for (const oldKey of sortedWks.slice(0, Math.max(0, sortedWks.length - TELEMETRY_MAX_WEEKS))) {
 				delete weeks[oldKey];

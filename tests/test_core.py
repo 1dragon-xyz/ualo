@@ -463,6 +463,7 @@ class CoreHelpersTest(unittest.TestCase):
             self.assertEqual(exe, fake_apprun)
             self.assertEqual(env["ZALO_DESKTOP_FILE"], "ualo.desktop")
             self.assertEqual(env["CHROME_DESKTOP"], "ualo.desktop")
+            self.assertEqual(env["UALO_VERSION"], f"v{__version__}")
 
     def test_patch_build_main_js_preserves_app_name_and_is_idempotent(self) -> None:
         sample = (
@@ -2262,9 +2263,12 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
     def test_telemetry_recording_permissions_26_week_cap_and_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state_dir = Path(tmp) / "ualo-state"
+            state_dir.mkdir(mode=0o755)
+            os.chmod(state_dir, 0o755)
             with mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("APP_NO_TELEMETRY", None)
                 self.assertTrue(record_feature_event("desktop_launch", state_dir=state_dir))
+                self.assertEqual(stat.S_IMODE(state_dir.stat().st_mode), 0o700)
                 self.assertTrue(record_feature_event("desktop_launch", state_dir=state_dir))
                 self.assertTrue(
                     record_feature_event("zcall_outgoing", kind="timeouts", state_dir=state_dir)
@@ -2351,7 +2355,7 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
         feats = reg["features"]
         for fid in ("desktop_launch", "web_lite_mode", "notifications", "zcall_outgoing", "app_quit"):
             self.assertEqual(feats[fid]["criticality"], "core")
-        for fid in ("uninstall", "tray_recovery", "autostart_migration", "self_test"):
+        for fid in ("uninstall", "tray_recovery", "autostart_migration", "self_test", "brand_icon_rebranding"):
             self.assertEqual(feats[fid]["criticality"], "vital_rare")
         for fid in ("chrome_backup_mode", "attention_settings_ui", "focus_dark_toggles"):
             self.assertEqual(feats[fid]["criticality"], "optional")
@@ -2516,6 +2520,7 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
               assert.strictEqual(data.repo, 'ualo');
               const mode = fs.statSync(telemPath).mode & 0o777;
               assert.strictEqual(mode, 0o600);
+              assert.strictEqual(data.weeks['2026-W52'].version, 'v9.9.9');
               const f = data.weeks['2026-W52'].features;
               assert.strictEqual(f.tray_recovery.uses, 1);
               assert.strictEqual(f.tray_recovery.errors, 1);
@@ -2534,10 +2539,180 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
             """
             env = os.environ.copy()
             env.pop("APP_NO_TELEMETRY", None)
+            env["UALO_VERSION"] = "v9.9.9"
             proc = subprocess.run(
                 [node_bin, "-e", driver], capture_output=True, text=True, check=False, env=env
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_patch_v8_to_v9_upgrades_and_uninstall_purge_state(self) -> None:
+        # 1. patch_zcall_window_js in-place v8 -> v9 upgrade matches fresh patch
+        window_sample = (
+            'const CLOSE_DELAY_MS = 1500;\n'
+            'const incoming = require("./incoming");\n'
+            '// Closing the incoming notice without answering declines the call.\n'
+            'incoming.setOnUserClose(() => send({ action: "reject" }));\n'
+            'let closeTimer = null;\n'
+            'async function onEngineMessage(m) {\n'
+            '\tif (m.type === "state") {\n'
+            '\t\tif (m.phase === "incoming") {\n'
+            '\t\t\t// The Rust engine has already applied the missing-device policy.\n'
+            '\t\t\tlastState = m;\n'
+            '\t\t\tif (!incoming.isOpen()) camStartOff = false;\n'
+            '\t\t\tincoming.show(m, ASSETS_DIR);\n'
+            '\t\t\treturn;\n'
+            '\t\t}\n'
+            '\t\tif (incoming.isOpen()) {\n'
+            '\t\t\tincoming.close();\n'
+            '\t\t\t// Missed or declined before answering: nothing else to show.\n'
+            '\t\t\tif (m.phase === "ended") {\n'
+            '\t\t\t\tlastState = null;\n'
+            '\t\t\t\tcamStartOff = false;\n'
+            '\t\t\t\treturn;\n'
+            '\t\t\t}\n'
+            '\t\t}\n'
+            '\t\tw.setTitle("Zalo Call - " + (m.name || "Zalo"));\n'
+            '\t} else if (m.type === "close") {\n'
+            '\t\tcamStartOff = false;\n'
+            '\t\tif (incoming.isOpen()) incoming.close();\n'
+            '\t\tpushState({\n'
+            '\t\t\t...lastState,\n'
+            '\t\t\tphase: "ended",\n'
+            '\t\t\tstatusCode: m.statusCode || "ended",\n'
+            '\t\t\tstatusParams: m.statusParams || {}\n'
+            '\t\t});\n'
+            '\t\tcloseTimer = setTimeout(() => {\n'
+            '\t\t\tlastState = null;\n'
+            '\t\t\tif (win && !win.isDestroyed()) win.destroy();\n'
+            '\t\t}, CLOSE_DELAY_MS);\n'
+            '\t}\n'
+            '}\n'
+            'function registerHandlers() {\n'
+            '\tipcMain.on("zcall-incoming-answer", (event, opts) => {\n'
+            '\t\tif (!isIncomingPage(event)) return;\n'
+            '\t});\n'
+            '\tipcMain.on("zcall-ui-action", (event, action) => {\n'
+            '\t\tif (lastState && (action.action === "mute" || action.action === "speaker")) {}\n'
+            '\t});\n'
+            '}\n'
+        )
+        fresh_win, ch_fresh = patch_zcall_window_js(window_sample)
+        self.assertTrue(ch_fresh)
+        v8_win = (
+            fresh_win.replace(
+                "let lastIncomingState = null;\nlet outgoingTracked = false;",
+                "let lastIncomingState = null;",
+                1,
+            )
+            .replace(
+                '\t\tif (m.phase === "outgoing" && !outgoingTracked) {\n'
+                "\t\t\toutgoingTracked = true;\n"
+                '\t\t\tif (typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                '\t\t\t\tglobal.__uzaloAttention.recordTelemetry("zcall_outgoing", "uses");\n'
+                "\t\t\t}\n"
+                '\t\t} else if (m.phase === "ended") {\n'
+                "\t\t\toutgoingTracked = false;\n"
+                "\t\t}\n"
+                '\t\tw.setTitle("Ualo Call - " + (m.name || "Ualo"));',
+                '\t\tw.setTitle("Ualo Call - " + (m.name || "Ualo"));',
+                1,
+            )
+            .replace(
+                "\t\toutgoingTracked = false;\n"
+                "\t\tconst prevState = lastState;\n"
+                '\t\tconst closeCode = m.statusCode || "ended";\n'
+                "\t\tconst isFailureClose = FAILURE_CLOSE_CODES.has(closeCode);\n"
+                '\t\tif (prevState && prevState.phase === "outgoing" && OUTGOING_ALERT_CODES.has(closeCode)) {\n'
+                '\t\t\tif (typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                '\t\t\t\tglobal.__uzaloAttention.recordTelemetry("zcall_outgoing", closeCode === "recipientUnreachable" ? "timeouts" : "errors");\n'
+                "\t\t\t}\n"
+                '\t\t\tif (typeof incoming.notifyOutgoingFailure === "function") {\n'
+                "\t\t\t\tincoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR);\n"
+                "\t\t\t}\n"
+                "\t\t}\n",
+                "\t\tconst prevState = lastState;\n"
+                '\t\tconst closeCode = m.statusCode || "ended";\n'
+                "\t\tconst isFailureClose = FAILURE_CLOSE_CODES.has(closeCode);\n"
+                '\t\tif (prevState && prevState.phase === "outgoing" && OUTGOING_ALERT_CODES.has(closeCode) && typeof incoming.notifyOutgoingFailure === "function") {\n'
+                "\t\t\tincoming.notifyOutgoingFailure(prevState, closeCode, ASSETS_DIR);\n"
+                "\t\t}\n",
+                1,
+            )
+        )
+        upgraded_win, ch_up = patch_zcall_window_js(v8_win)
+        self.assertTrue(ch_up)
+        self.assertEqual(upgraded_win, fresh_win)
+        self.assertFalse(patch_zcall_window_js(upgraded_win)[1])
+
+        # 2. patch_launcher_badge_js in-place v8 -> v9 upgrade + one-shot badge telemetry
+        badge_sample = (
+            'let _app = null, _lastCount = 0, _desktopFiles = null;\n'
+            'function register({ app, ipcMain }) {\n'
+            '\t\tif (app.setDesktopName) {\n'
+            '\t\t\tapp.setDesktopName("zalo");\n'
+            '\t\t}\n'
+            '\tipcMain.on("zalo-notification-badge-count", (_event, rawCount) => {\n'
+            '\t\tsetCount(rawCount);\n'
+            '\t});\n'
+            '}\n'
+            'function setCount(count) {\n'
+            '\ttry {\n'
+            '\t\tif (_app && _app.setBadgeCount) {\n'
+            '\t\t\t_app.setBadgeCount(count);\n'
+            '\t\t}\n'
+            '\t} catch (_) {}\n'
+            '\tpublishUnityBadge(count);\n'
+            '}\n'
+        )
+        # Re-test using canonical multiline anchor
+        badge_sample_canon = badge_sample.replace(
+            "let _app = null, _lastCount = 0, _desktopFiles = null;",
+            "let _app = null;\nlet _lastCount = 0;\nlet _desktopFiles = null;",
+        )
+        fresh_badge, ch_fb = patch_launcher_badge_js(badge_sample_canon)
+        self.assertTrue(ch_fb)
+        v8_badge = (
+            fresh_badge.replace(
+                "let _desktopFiles = null;\nlet _inBadgeHook = false;\nlet _badgeTelemetrySent = false;",
+                "let _desktopFiles = null;\nlet _inBadgeHook = false;",
+                1,
+            )
+            .replace(
+                '\t\t\t\tif (normalized > 0 && !_badgeTelemetrySent && typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                "\t\t\t\t\t_badgeTelemetrySent = true;\n"
+                '\t\t\t\t\tglobal.__uzaloAttention.recordTelemetry("launcher_badge_sync", "uses");\n'
+                "\t\t\t\t}\n",
+                "",
+                1,
+            )
+            .replace(
+                '\tif (count > 0 && !_badgeTelemetrySent && typeof global !== "undefined" && global.__uzaloAttention && typeof global.__uzaloAttention.recordTelemetry === "function") {\n'
+                "\t\t_badgeTelemetrySent = true;\n"
+                '\t\tglobal.__uzaloAttention.recordTelemetry("launcher_badge_sync", "uses");\n'
+                "\t}\n",
+                "",
+                1,
+            )
+        )
+        upgraded_badge, ch_ub = patch_launcher_badge_js(v8_badge)
+        self.assertTrue(ch_ub)
+        self.assertEqual(upgraded_badge, fresh_badge)
+        self.assertFalse(patch_launcher_badge_js(upgraded_badge)[1])
+
+        # 3. uninstall.sh --purge deletes ~/.local/state/ualo while default keeps it
+        uninstall_path = Path(__file__).resolve().parent.parent / "uninstall.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            telem_file = fake_home / ".local" / "state" / "ualo" / "telemetry.json"
+            telem_file.parent.mkdir(parents=True)
+            telem_file.write_text('{"schema":"dragon.telemetry.v1"}\n', encoding="utf-8")
+            env = {"HOME": str(fake_home), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+            r_keep = subprocess.run(["bash", str(uninstall_path)], capture_output=True, text=True, env=env)
+            self.assertEqual(r_keep.returncode, 0, msg=r_keep.stderr)
+            self.assertTrue(telem_file.is_file())
+            r_purge = subprocess.run(["bash", str(uninstall_path), "--purge"], capture_output=True, text=True, env=env)
+            self.assertEqual(r_purge.returncode, 0, msg=r_purge.stderr)
+            self.assertFalse(telem_file.parent.exists())
 
 
 if __name__ == "__main__":

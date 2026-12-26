@@ -21,6 +21,7 @@ Ualo stores its own configuration and runtime data strictly inside your Ubuntu h
 | :--- | :--- | :--- |
 | `~/.config/ualo/` | Local JSON settings (Attention Profile, VIP contact names, urgent keywords, check-in schedule, focus/dark toggles) | Only with `--purge` |
 | `~/.local/share/ualo/` | Verified `Zalo.AppImage`, extracted `desktop/appdir`, generated `tray-icons/`, and local `attention-inbox.json` | Only with `--purge` |
+| `~/.local/state/ualo/` | 100% local-only weekly feature usage counters (`telemetry.json`, mode `0600`, 26-week cap, zero PII, never transmitted; disable via `APP_NO_TELEMETRY=1`) | Only with `--purge` |
 | `~/.cache/ualo/` | WebKit2GTK browser cache for Web Lite Mode (`ualo --web`) | Only with `--purge` |
 | `~/.config/ZaloData/` | Zalo Desktop login/session data created by the Desktop engine | **No** (preserved intentionally so uninstalling Ualo does not wipe your login; delete manually to sign out completely) |
 

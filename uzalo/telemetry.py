@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime as dt, json, os, re, tempfile
 from pathlib import Path
 from uzalo import __version__
-from uzalo.config import PRG_NAME
+from uzalo.config import PRG_NAME, ensure_private_dir
 
 _ID_RE, _KINDS = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$"), frozenset({"uses", "errors", "timeouts", "aborts", "exposures"})
 
@@ -15,7 +15,7 @@ def record_feature_event(feature_id: str, *, kind: str = "uses", version: str = 
     iso, ts = now.isocalendar(), now.isoformat().replace("+00:00", "Z")
     path, wk_key = base / "telemetry.json", f"{iso.year}-W{iso.week:02d}"
     try:
-        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ensure_private_dir(base)
         try:
             raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
