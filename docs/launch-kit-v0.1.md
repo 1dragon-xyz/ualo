@@ -89,20 +89,20 @@ Bản phát hành công khai đầu tiên sau quá trình dùng hằng ngày (do
 ```text
 Mình dùng Ubuntu Wayland làm việc hằng ngày nhưng vẫn phải dùng Zalo gọi điện và nhắn tin với khách/gia đình. Chạy máy ảo Windows thì tốn 4–8 GB RAM, mở trình duyệt thì không gọi được, còn chạy AppImage thô thì dính hộp đen thông báo trên Wayland, khóa màn hình xong mất tray icon và hay tự ngắt cuộc gọi đi sau 15 giây.
 
-Mình gom toàn bộ mấy bản vá dùng hằng ngày thành Ualo v0.1.0 (mã nguồn mở MIT, cài không cần sudo):
+Mình gom toàn bộ mấy bản vá dùng hằng ngày thành Ualo v0.1.2 (mã nguồn mở MIT, cài không cần sudo):
 - 1 lệnh `ualo` có cả chế độ Desktop Gọi Điện (PipeWire/Opus, ZaDark, gõ tiếng Việt fcitx5) lẫn chế độ Web Siêu Nhẹ (`ualo --web`)
 - Đã vá hộp đen `znotification` trên Wayland, tự phục hồi tray icon sau khi mở khóa GNOME, và nâng timeout gọi đi `zcall` lên 45s
 - Tích hợp Attention Profiles (`active` / `calm` / `deep_focus` + `--snooze`): gộp thông báo vào Ubuntu Notification Center, bấm vào nhảy thẳng hội thoại, vẫn cho phép VIP / từ khóa khẩn / gọi lại 2 lần vượt chặn
 - Không dùng bot/API trái phép, không gửi telemetry ra ngoài, kiểm tra SHA-256 AppImage khi cài đặt, gỡ sạch bằng `./uninstall.sh`
 
-Bản này mình mới mở public để nhận góp ý thực tế trên các bản Ubuntu khác nhau. Anh em dùng Ubuntu test thử có lỗi gì cứ mở Issue giúp mình tại: https://github.com/1dragon-xyz/ualo
+Bản này mình mới mở public để nhận góp ý thực tế trên các bản Ubuntu khác nhau. Anh em dùng Ubuntu test thử, xem hướng dẫn cài & link GitHub/Issues góp ý giúp mình tại: https://github.com/1dragon-xyz/ualo
 ```
 
 ### C. X Post (`241` chars — `<= 280` verified; link in reply — Wave B-3)
 ```text
 Using Zalo on Ubuntu Wayland meant choosing between a 6GB Windows VM, broken Wine audio, or browser tabs with no calls.
 
-Open-sourced Ualo v0.1.0 (MIT, zero sudo): PipeWire calling, lightweight Web mode, Wayland fixes, and Focus profiles.
+Open-sourced Ualo v0.1.2 (MIT, zero sudo): PipeWire calling, lightweight Web mode, Wayland fixes, and Focus profiles.
 ```
 *Reply (`1` link):* `Open-source MIT repo + install guide (for Zalo on Ubuntu Wayland/X11, feedback welcome in Issues): https://github.com/1dragon-xyz/ualo`
 
@@ -110,7 +110,7 @@ Open-sourced Ualo v0.1.0 (MIT, zero sudo): PipeWire calling, lightweight Web mod
 ```text
 Daily-driving Ubuntu Wayland while working in Vietnam means solving Zalo without burning 6 GB of RAM on a Windows VM or losing voice calls in a browser tab.
 
-After dogfooding my own patches for weeks, I'm open-sourcing Ualo v0.1.0 (MIT, zero sudo):
+After dogfooding my own patches for weeks, I'm open-sourcing Ualo v0.1.2 (MIT, zero sudo):
 • Dual-mode CLI: native PipeWire/Opus Desktop calling (`ualo`) + lightweight WebKit2GTK chat (`ualo --web`)
 • Real Wayland/GNOME fixes: suppressed blank `znotification` popups, GNOME lock-screen tray recovery, and 45s `zcall` outgoing setup timeout
 • Attention Profiles (`active` / `calm` / `deep_focus` + snooze): quiet Ubuntu Notification Center thread cards with VIP/repeat-call breakthrough
@@ -241,3 +241,33 @@ Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays
 | **48h Check** | `v0.1.0` | GitHub + Ubuntu VN share | `unknown` | `unknown` | `unknown` | `[check]` | Fix broken install/README blocker immediately |
 | **7d Check** | `v0.1.0` | GitHub Issues + replies | `unknown` | `unknown` | `unknown` | `[count]` | Triage #1 Ubuntu distro/Wayland issue into `v0.1.1` |
 | **14d Retro** | `v0.1.0` | All channels | `unknown` | `unknown` | `unknown` | `[count]` | Log confirmed completions in `GROWTH_PLAN.md` + run `/learn` ratchet |
+
+---
+
+## 6. AlternativeTo Listing Packet
+
+- **Name:** `Ualo`
+- **Tagline:** `Unofficial open-source Ubuntu desktop client for Zalo with PipeWire calling and Focus profiles`
+- **Official Website:** `https://1dragon.xyz/#act-ualo`
+- **Source / GitHub:** `https://github.com/1dragon-xyz/ualo`
+- **Alternative to:** `Zalo`, `Zalo Web`
+- **Platforms:** `Linux` (Ubuntu 22.04 / 24.04 Wayland & X11)
+- **License:** `Open Source (MIT)` · **Price:** `Free`
+- **Tags:** `ubuntu`, `linux`, `wayland`, `pipewire`, `messaging`, `voice-call`, `focus-mode`, `open-source`
+- **Icon / Assets:**
+  - Icon: [assets/brand/mark-display.svg](../assets/brand/mark-display.svg)
+  - Screenshot: [assets/screenshots/ualo-settings-dark-2x.png](../assets/screenshots/ualo-settings-dark-2x.png)
+  - Banner: [store-assets/github-social-1280x640.png](../store-assets/github-social-1280x640.png)
+
+### Description
+```text
+Ualo is an unofficial, MIT-licensed desktop client for Zalo on Ubuntu (Wayland and X11) designed to replace heavy Windows VMs, brittle Wine audio setups, and call-less browser tabs.
+
+Key capabilities:
+- Dual-mode CLI (`ualo`): native PipeWire/Opus voice and video calling, ZaDark, Wayland capture (`zcap`), and `fcitx5` Vietnamese typing (~380-560 MB RAM), plus a lightweight GTK 3 + WebKit2GTK chat mode (`ualo --web`).
+- Practical Ubuntu Wayland/GNOME stability fixes: suppresses blank `znotification` popup boxes, restores the GNOME tray icon after screen unlock, extends outgoing `zcall` setup timeout from 15s to 45s, and keeps silent incoming calls answerable.
+- Attention Profiles (`active`, `calm`, `deep_focus`, plus `--snooze`): coalesces chat notifications into persistent click-to-thread Ubuntu Notification Center cards without stealing keyboard focus, with breakthrough rules for VIP contacts, urgent keywords, and repeat calls (2 within 3 minutes).
+- Privacy and install hygiene: zero `sudo` user-local install, `0700`/`0600` private directories, SHA-256 verification of the upstream `VN-Linux-Family/zalo-for-linux` (`BSD 3-Clause`) AppImage downloaded at install time, zero remote telemetry (local-only bounded counters, disable via `APP_NO_TELEMETRY=1`), and original Zalo sessions only (no bots or unofficial protocol emulation).
+
+Independent open-source project under the MIT License; not affiliated with Zalo/VNG or Canonical/Ubuntu.
+```

@@ -325,7 +325,7 @@ _INCOMING_RESOLVE_FN = """function resolveMainWindow() {
 \t}
 }"""
 
-# shortcut: patches pinned 26.12.10-e4dba2b zcall binary CALL_SETUP_TIMEOUT imm8 (15s->45s); upgrade trigger: update anchor or drop when upstream zalo-for-linux honors ZCALL_SETUP_TIMEOUT_MS / 45s
+# shortcut: patches pinned 26.12.10-f8717dd zcall binary CALL_SETUP_TIMEOUT imm8 (15s->45s); upgrade trigger: update anchor or drop when upstream zalo-for-linux honors ZCALL_SETUP_TIMEOUT_MS / 45s
 _ZCALL_SETUP_TIMEOUT_OLD = bytes.fromhex(
     "bf01000000e8ab1fd9ff4989c54983c50f0f80201b0000"
 )

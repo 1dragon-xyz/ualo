@@ -36,10 +36,10 @@ DESKTOP_APPDIR_PATH = DESKTOP_DIR / "appdir"
 DESKTOP_APPRUN_PATH = DESKTOP_APPDIR_PATH / "AppRun"
 ZALO_DESKTOP_RELEASE_URL = (
     "https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/"
-    "Zalo-26.12.10%2BZaDark-26.3-e4dba2b-x86_64.AppImage"
+    "Zalo-26.12.10%2BZaDark-26.3-f8717dd-x86_64.AppImage"
 )
 ZALO_DESKTOP_SHA256 = (
-    "2ddbd6f1496c24ce7fef37fde6c1b2bfde5c21bcf426fdec4cb4c63f29d0c79e"
+    "fe0197dc6686411abf6ff6d92c661e1a866048f10c11f56f4190d860056a276d"
 )
 
 _UNREAD_TITLE_RE = re.compile(r"\((\d+)\+?\)")

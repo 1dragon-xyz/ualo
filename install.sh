@@ -12,8 +12,8 @@ CACHE_DIR="$HOME/.cache/ualo"
 TRAY_ICON_DIR="$DATA_DIR/tray-icons"
 DESKTOP_DIR="$DATA_DIR/desktop"
 
-APPIMAGE_URL="https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/Zalo-26.12.10%2BZaDark-26.3-e4dba2b-x86_64.AppImage"
-EXPECTED_SHA256="2ddbd6f1496c24ce7fef37fde6c1b2bfde5c21bcf426fdec4cb4c63f29d0c79e"
+APPIMAGE_URL="https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/Zalo-26.12.10%2BZaDark-26.3-f8717dd-x86_64.AppImage"
+EXPECTED_SHA256="fe0197dc6686411abf6ff6d92c661e1a866048f10c11f56f4190d860056a276d"
 
 # Non-destructive migration from legacy uzalo / zalo-lite paths without touching running descriptors
 migrate_legacy_dir() {

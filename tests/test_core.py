@@ -3518,6 +3518,28 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
                 )
                 self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
+    def test_appimage_pin_parity_across_install_config_and_docs(self) -> None:
+        import re
+        from urllib.parse import unquote
+        from uzalo.config import ZALO_DESKTOP_RELEASE_URL, ZALO_DESKTOP_SHA256
+
+        repo_root = Path(__file__).resolve().parent.parent
+        install_src = (repo_root / "install.sh").read_text(encoding="utf-8")
+        url_match = re.search(r'^APPIMAGE_URL="([^"]+)"$', install_src, re.MULTILINE)
+        sha_match = re.search(r'^EXPECTED_SHA256="([0-9a-f]{64})"$', install_src, re.MULTILINE)
+        self.assertIsNotNone(url_match)
+        self.assertIsNotNone(sha_match)
+        assert url_match is not None and sha_match is not None
+
+        self.assertEqual(url_match.group(1), ZALO_DESKTOP_RELEASE_URL)
+        self.assertEqual(sha_match.group(1), ZALO_DESKTOP_SHA256)
+
+        pinned_filename = unquote(ZALO_DESKTOP_RELEASE_URL.rsplit("/", 1)[-1])
+        for doc_name in ("PRIVACY.md", "SECURITY.md"):
+            doc_text = (repo_root / doc_name).read_text(encoding="utf-8")
+            self.assertIn(pinned_filename, doc_text, msg=f"{doc_name} missing {pinned_filename}")
+            self.assertIn(ZALO_DESKTOP_SHA256, doc_text, msg=f"{doc_name} missing SHA-256")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,7 +31,7 @@ Ualo stores its own configuration and runtime data strictly inside your Ubuntu h
 
 Ualo makes only two categories of network connections:
 
-1. **One-time Desktop Engine Download (`./install.sh`):** Downloads `Zalo-26.12.10+ZaDark-26.3-e4dba2b-x86_64.AppImage` from [`VN-Linux-Family/zalo-for-linux`](https://github.com/VN-Linux-Family/zalo-for-linux) (`BSD 3-Clause`) when not already cached locally, and verifies the exact pinned `SHA-256` checksum (`2ddbd6f1496c24ce7fef37fde6c1b2bfde5c21bcf426fdec4cb4c63f29d0c79e`) before extracting.
+1. **One-time Desktop Engine Download (`./install.sh`):** Downloads `Zalo-26.12.10+ZaDark-26.3-f8717dd-x86_64.AppImage` from [`VN-Linux-Family/zalo-for-linux`](https://github.com/VN-Linux-Family/zalo-for-linux) (`BSD 3-Clause`) when not already cached locally, and verifies the exact pinned `SHA-256` checksum (`fe0197dc6686411abf6ff6d92c661e1a866048f10c11f56f4190d860056a276d`) before extracting.
 2. **Original Zalo Domains at Runtime:** Web Lite Mode enforces an allowlist (`ALLOWED_ZALO_DOMAINS` in `uzalo/config.py`) restricted to `zalo.me`, `zaloapp.com`, `zdn.vn`, and `zadn.vn`. Any other external link opens in your system default browser. All messaging/calling traffic is governed by Zalo / VNG's own Privacy Policy and Terms of Service.
 
 ---

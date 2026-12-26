@@ -35,7 +35,7 @@ const TELEMETRY_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const TELEMETRY_KINDS = new Set(["uses", "errors", "timeouts", "aborts", "exposures"]);
 const TELEMETRY_MAX_WEEKS = 26;
 const MAX_NOTIF_ICON_BYTES = 4 * 1024 * 1024;
-const DEFAULT_UALO_VERSION = "v0.1.1";
+const DEFAULT_UALO_VERSION = "v0.1.2";
 const SOUND_FILES = [
 	"/usr/share/sounds/Yaru/stereo/message-new-instant.oga",
 	"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
