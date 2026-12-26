@@ -1,14 +1,14 @@
 # Privacy Policy for Ualo
 
-*Last updated: December 23, 2026*
+*Last updated: December 26, 2026*
 
 **Ualo** is an independent, open-source Ubuntu desktop wrapper for Zalo (`chat.zalo.me` and the open-source Linux Desktop AppImage). Every network call, file path, and permission is inspectable directly in this repository.
 
 ---
 
-## 1. Zero Telemetry & Zero Data Collection
+## 1. Zero Remote Telemetry & Zero Data Collection
 
-- **No Personal Data Collected by Ualo:** Ualo does **not** collect, store on external servers, transmit, or sell personally identifiable information (PII), messages, contact lists, call logs, analytics, or crash telemetry.
+- **No Personal Data or Remote Telemetry Collected by Ualo:** Ualo does **not** collect, store on external servers, transmit, or sell personally identifiable information (PII), messages, contact lists, call logs, remote analytics, or crash telemetry. Only bounded local-only weekly feature counters (`telemetry.json`, mode `0600`, 26-week cap, never transmitted; disable via `APP_NO_TELEMETRY=1`) are kept locally as detailed in Section 2.
 - **No Unofficial API / Account Scraping:** Ualo never intercepts your Zalo credentials or emulates private Zalo APIs. Login, messaging, and voice/video calling run strictly through original Zalo client sessions.
 
 ---

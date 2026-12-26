@@ -25,7 +25,7 @@ Tài liệu tham khảo đầy đủ cho các chế độ chạy, Attention Prof
 - **🌿 Cân bằng (`calm` — mặc định):** Gộp tin theo từng người (`15s`), giãn âm thanh (`15s`), chỉ nháy taskbar cho tin VIP/Khẩn; cuộc gọi đến hiện banner & popup **không cướp phím đang gõ**.
 - **🔕 Tập trung sâu (`deep_focus`) & Tạm yên lặng (`--snooze`):** Im lặng hoàn toàn; gom 1 thẻ / 1 hội thoại trong **Ubuntu Notification Center** (nhấn vào thẻ để nhảy thẳng vào đúng hội thoại) và gửi **Tóm tắt giờ nghỉ** theo khung giờ tùy chỉnh (`11:30, 15:00, 17:30`).
 - **Breakthrough (vượt chặn khẩn cấp):**
-  - Liên hệ / Nhóm **VIP** (khớp không phân biệt dấu tiếng Việt)
+  - Liên hệ / Nhóm **VIP** (khớp không phân biệt dấu tiếng Việt; thêm nhanh từ người gửi / cuộc gọi gần đây qua **`+ Gần đây`** trong `ualo --settings`)
   - **Từ khóa khẩn** (`gấp, khẩn, urgent, asap, gọi ngay` — tùy chỉnh được)
   - **Cuộc gọi lặp lại** (gọi lại 2 lần trong vòng 3 phút)
 
@@ -46,7 +46,7 @@ ualo --self-test        # Kiểm tra WebKit2GTK + Tray + Settings (kỳ vọng S
 ualo --version          # Xem phiên bản Ualo
 ualo --quit             # Thoát sạch ứng dụng và scope đang chạy nền
 ./uninstall.sh          # Gỡ launcher/CLI/icon (giữ nguyên dữ liệu đăng nhập)
-./uninstall.sh --purge  # Gỡ thêm ~/.config/ualo, ~/.local/share/ualo, ~/.cache/ualo
+./uninstall.sh --purge  # Gỡ thêm ~/.config/ualo, ~/.local/share/ualo, ~/.local/state/ualo, ~/.cache/ualo
 ```
 
 ---

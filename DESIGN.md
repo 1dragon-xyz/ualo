@@ -105,7 +105,7 @@ components:
 - **Core Promise:** Gọi thoại/video và nhắn tin ổn định cho Zalo trên Ubuntu Wayland/X11 — `~400 MB` RAM, không máy ảo Windows, không `sudo`.
 - **Refuses-to-Be:**
   - No unofficial Zalo protocol emulation or bot automation (zero account-ban risk).
-  - No telemetry, account wall, license server, or cloud relay.
+  - No remote telemetry (local-only counters, never transmitted), account wall, license server, or cloud relay.
   - No Windows/macOS cross-platform sprawl before real Ubuntu public demand.
   - No imitation of Zalo/VNG blue (`#0068FF`), Ubuntu official orange (`#E95420`), or `"Zalo"` inside the product name / `<h1>`.
 - **Legal & Trademark Firewall:** Independent MIT wrapper; runtime Desktop engine (`VN-Linux-Family/zalo-for-linux`, BSD 3-Clause) is downloaded directly by `./install.sh` with SHA-256 verification and never bundled in Git. Zero Zalo blue (`#0068FF`), zero Ubuntu orange (`#E95420`), zero claims of `"Zalo chính thức"` or `"Chính chủ 100%"`; use strictly descriptive phrasing `"for Zalo on Ubuntu"`.
@@ -156,7 +156,7 @@ components:
 - **G5 Audio-First Launch Trailers (`assets/demo/`):** `HyperFrames` + `VieNeu-TTS` (`-14.3 LUFS`, `0` silent HTML slideshows, `0` `ffmpeg zoompan`) + `Nano Banana 3` 2.5D art + `Ualo` Option `C` logo across `16:9` (`1280×720`) and `9:16` (`1080×1920`) with `video_gate.py Q_det=100` and WCAG 1.2 `.vtt` captions.
 
 ## 5. Distribution, Content & Growth Loop
-- **Readiness Stage:** `public-rc` (`M1 Dogfood complete -> Direct Public M3 v0.1.0`, active WIP slot #2 under `WIP=3`).
-- **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.4` 2-Wave rollout: Wave A flips existing private `github.com/1dragon-xyz/ualo` public & releases `v0.1.0` + pre-loaded Wave B `T-0` media, hub card, and community/social packet).
+- **Readiness Stage:** `public-live` (`v0.1.0` Wave A + `1dragon.xyz` + YouTube LIVE; `v0.1.1` staged locally under `WIP=4`).
+- **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.5` 2-Wave rollout: Wave A public `github.com/1dragon-xyz/ualo` & `v0.1.0` LIVE + `1dragon.xyz` / YouTube LIVE; remaining Wave-B channels ready for attestation).
 - **Growth Accounting & Two-Wall Safety:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` post-ship checks. Gate Wave A and Wave B separately via explicit interactive owner chat `APPROVE`.
 - **Umbrella Conventions:** Standalone `1dragon.xyz` invisible-umbrella product face (zero shared consumer trade dress).

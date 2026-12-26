@@ -400,6 +400,8 @@ let silentIncoming = null;
 let silentAssetsDir = null;
 let silentCallerSig = "";
 let silentCallerKey = "";
+let activeCallerSig = "";
+let activeCallerKey = "";
 let currentCallDecision = null;
 const missedNotifs = new Set();
 function getCallerSig(state) {
@@ -627,8 +629,24 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
         "\tif (win && !win.isDestroyed()) {\n"
         "\t\twin.setBounds(place(state));\n"
         '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
-        '\t\tconst nextCaller = state && state.name ? String(state.name) : "";\n'
-        "\t\tif (incomingNotif && nextCaller && nextCaller !== incomingNotifCaller) {\n"
+        "\t\tconst prevSig = activeCallerSig;\n"
+        "\t\tconst prevKey = activeCallerKey;\n"
+        "\t\tconst nextSig = getCallerSig(state);\n"
+        "\t\tlet upgradedToPriority = false;\n"
+        '\t\tif (nextSig !== prevSig && global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === "function") {\n'
+        "\t\t\tactiveCallerSig = nextSig;\n"
+        '\t\t\tconst prevPriority = currentCallDecision ? currentCallDecision.priority : "normal";\n'
+        "\t\t\tconst reDecision = global.__uzaloAttention.evaluateIncomingCall(state, { recheck: true, prevCallerKey: prevKey });\n"
+        "\t\t\tcurrentCallDecision = reDecision;\n"
+        "\t\t\tactiveCallerKey = (reDecision && reDecision.callerKey) || activeCallerKey;\n"
+        '\t\t\tconst isNowUrgent = Boolean(reDecision && (reDecision.priority === "vip" || reDecision.priority === "critical"));\n'
+        '\t\t\tconst wasUrgent = prevPriority === "vip" || prevPriority === "critical";\n'
+        "\t\t\tif (isNowUrgent && !wasUrgent) {\n"
+        "\t\t\t\tupgradedToPriority = true;\n"
+        '\t\t\t\tif (typeof win.flashFrame === "function") win.flashFrame(true);\n'
+        "\t\t\t}\n"
+        "\t\t}\n"
+        "\t\tif (incomingNotif && (upgradedToPriority || nextSig !== prevSig)) {\n"
         "\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n"
         "\t\t}\n"
         "\t\treturn;\n"
@@ -651,6 +669,8 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
         "\tsilentAssetsDir = null;\n"
         '\tsilentCallerSig = "";\n'
         '\tsilentCallerKey = "";\n'
+        "\tactiveCallerSig = getCallerSig(state);\n"
+        '\tactiveCallerKey = (decision && decision.callerKey) || "";\n'
         "\tready = false;",
     ),
     (
@@ -699,7 +719,7 @@ _ZCALL_INCOMING_PAIRS: tuple[tuple[str, str], ...] = (
     ),
     (
         "function close() {",
-        'function close() {\n\tsilentIncoming = null;\n\tsilentAssetsDir = null;\n\tsilentCallerSig = "";\n\tsilentCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+        'function close() {\n\tsilentIncoming = null;\n\tsilentAssetsDir = null;\n\tsilentCallerSig = "";\n\tsilentCallerKey = "";\n\tactiveCallerSig = "";\n\tactiveCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
     ),
     (
         '\t\twin.setTitle("Zalo: " + translate("incoming"));',
@@ -1244,6 +1264,8 @@ def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
                 "let silentAssetsDir = null;\n"
                 'let silentCallerSig = "";\n'
                 'let silentCallerKey = "";\n'
+                'let activeCallerSig = "";\n'
+                'let activeCallerKey = "";\n'
                 "let currentCallDecision = null;\n"
                 "const missedNotifs = new Set();\n"
                 "function getCallerSig(state) {\n"
@@ -1411,8 +1433,24 @@ def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
                 "\tif (win && !win.isDestroyed()) {\n"
                 "\t\twin.setBounds(place(state));\n"
                 '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
-                '\t\tconst nextCaller = state && state.name ? String(state.name) : "";\n'
-                "\t\tif (incomingNotif && nextCaller && nextCaller !== incomingNotifCaller) {\n"
+                "\t\tconst prevSig = activeCallerSig;\n"
+                "\t\tconst prevKey = activeCallerKey;\n"
+                "\t\tconst nextSig = getCallerSig(state);\n"
+                "\t\tlet upgradedToPriority = false;\n"
+                '\t\tif (nextSig !== prevSig && global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === "function") {\n'
+                "\t\t\tactiveCallerSig = nextSig;\n"
+                '\t\t\tconst prevPriority = currentCallDecision ? currentCallDecision.priority : "normal";\n'
+                "\t\t\tconst reDecision = global.__uzaloAttention.evaluateIncomingCall(state, { recheck: true, prevCallerKey: prevKey });\n"
+                "\t\t\tcurrentCallDecision = reDecision;\n"
+                "\t\t\tactiveCallerKey = (reDecision && reDecision.callerKey) || activeCallerKey;\n"
+                '\t\t\tconst isNowUrgent = Boolean(reDecision && (reDecision.priority === "vip" || reDecision.priority === "critical"));\n'
+                '\t\t\tconst wasUrgent = prevPriority === "vip" || prevPriority === "critical";\n'
+                "\t\t\tif (isNowUrgent && !wasUrgent) {\n"
+                "\t\t\t\tupgradedToPriority = true;\n"
+                '\t\t\t\tif (typeof win.flashFrame === "function") win.flashFrame(true);\n'
+                "\t\t\t}\n"
+                "\t\t}\n"
+                "\t\tif (incomingNotif && (upgradedToPriority || nextSig !== prevSig)) {\n"
                 "\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n"
                 "\t\t}\n"
                 "\t\treturn;\n"
@@ -1435,6 +1473,8 @@ def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
                 "\tsilentAssetsDir = null;\n"
                 '\tsilentCallerSig = "";\n'
                 '\tsilentCallerKey = "";\n'
+                "\tactiveCallerSig = getCallerSig(state);\n"
+                '\tactiveCallerKey = (decision && decision.callerKey) || "";\n'
                 "\tready = false;",
             ),
             (
@@ -1447,12 +1487,68 @@ def patch_zcall_incoming_js(source: str) -> tuple[str, bool]:
                 "\tsilentAssetsDir = null;\n"
                 '\tsilentCallerSig = "";\n'
                 '\tsilentCallerKey = "";\n'
+                '\tactiveCallerSig = "";\n'
+                '\tactiveCallerKey = "";\n'
                 "\tcurrentCallDecision = null;\n"
                 "\tcloseIncomingOsNotification();",
             ),
         )
         updated, _ = _apply_exact_replacements(
             updated, v9_pairs, "build/plugins/zcall/incoming.js (v9->v10)"
+        )
+    if "silentCallerSig" in updated and "activeCallerSig" not in updated:
+        v10_pairs: tuple[tuple[str, str], ...] = (
+            (
+                'let silentCallerKey = "";\nlet currentCallDecision = null;',
+                'let silentCallerKey = "";\nlet activeCallerSig = "";\nlet activeCallerKey = "";\nlet currentCallDecision = null;',
+            ),
+            (
+                "\tif (win && !win.isDestroyed()) {\n"
+                "\t\twin.setBounds(place(state));\n"
+                '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                '\t\tconst nextCaller = state && state.name ? String(state.name) : "";\n'
+                "\t\tif (incomingNotif && nextCaller && nextCaller !== incomingNotifCaller) {\n"
+                "\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n"
+                "\t\t}\n"
+                "\t\treturn;\n"
+                "\t}",
+                "\tif (win && !win.isDestroyed()) {\n"
+                "\t\twin.setBounds(place(state));\n"
+                '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                "\t\tconst prevSig = activeCallerSig;\n"
+                "\t\tconst prevKey = activeCallerKey;\n"
+                "\t\tconst nextSig = getCallerSig(state);\n"
+                "\t\tlet upgradedToPriority = false;\n"
+                '\t\tif (nextSig !== prevSig && global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === "function") {\n'
+                "\t\t\tactiveCallerSig = nextSig;\n"
+                '\t\t\tconst prevPriority = currentCallDecision ? currentCallDecision.priority : "normal";\n'
+                "\t\t\tconst reDecision = global.__uzaloAttention.evaluateIncomingCall(state, { recheck: true, prevCallerKey: prevKey });\n"
+                "\t\t\tcurrentCallDecision = reDecision;\n"
+                "\t\t\tactiveCallerKey = (reDecision && reDecision.callerKey) || activeCallerKey;\n"
+                '\t\t\tconst isNowUrgent = Boolean(reDecision && (reDecision.priority === "vip" || reDecision.priority === "critical"));\n'
+                '\t\t\tconst wasUrgent = prevPriority === "vip" || prevPriority === "critical";\n'
+                "\t\t\tif (isNowUrgent && !wasUrgent) {\n"
+                "\t\t\t\tupgradedToPriority = true;\n"
+                '\t\t\t\tif (typeof win.flashFrame === "function") win.flashFrame(true);\n'
+                "\t\t\t}\n"
+                "\t\t}\n"
+                "\t\tif (incomingNotif && (upgradedToPriority || nextSig !== prevSig)) {\n"
+                "\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n"
+                "\t\t}\n"
+                "\t\treturn;\n"
+                "\t}",
+            ),
+            (
+                '\tsilentCallerKey = "";\n\tready = false;',
+                '\tsilentCallerKey = "";\n\tactiveCallerSig = getCallerSig(state);\n\tactiveCallerKey = (decision && decision.callerKey) || "";\n\tready = false;',
+            ),
+            (
+                '\tsilentCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+                '\tsilentCallerKey = "";\n\tactiveCallerSig = "";\n\tactiveCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+            ),
+        )
+        updated, _ = _apply_exact_replacements(
+            updated, v10_pairs, "build/plugins/zcall/incoming.js (v10->v11)"
         )
     updated, _ = _apply_exact_replacements(
         updated, _ZCALL_INCOMING_PAIRS, "build/plugins/zcall/incoming.js"

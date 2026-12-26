@@ -3,6 +3,16 @@ __pycache__/
 *.pyo
 .pytest_cache/
 .env*
+.dev.vars*
+*.pem
+*.key
+*_state.json
 *.egg-info/
 dist/
 build/
+.pop-res/
+.gemini/
+stitch-output/
+
+# Local SHA-pinned security review receipts
+.security-audit/receipts.json

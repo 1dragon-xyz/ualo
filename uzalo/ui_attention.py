@@ -13,6 +13,7 @@ from uzalo.attention import (
     InboxStore,
     list_recent_vip_candidates,
     next_checkin_epoch,
+    normalize_match_text,
     parse_checkin_times,
     parse_csv_terms,
 )
@@ -21,7 +22,9 @@ from uzalo.config import (
     CONFIG_DIR,
     PRG_NAME,
     SettingsStore,
+    _sanitize_terms,
 )
+from uzalo.telemetry import record_feature_event
 
 ATTENTION_UI_APP_ID = "com.ualo.AttentionUI"
 
@@ -343,7 +346,7 @@ def build_attention_panel(
             else:
                 for cand in candidates:
                     prefix = "📞 " if cand["kind"] == "missed_call" else "💬 "
-                    btn = Gtk.ModelButton(text=f"{prefix}{cand['sender']}")
+                    btn = Gtk.ModelButton(text=f"{prefix}{cand['sender'].replace('_', '__')}")
                     btn.connect(
                         "clicked",
                         lambda _w, name=cand["sender"]: self._add_vip_contact(name),
@@ -354,13 +357,31 @@ def build_attention_panel(
 
         def _add_vip_contact(self, name: str) -> None:
             self._recent_vip_pop.popdown()
-            merged = parse_csv_terms(f"{self._vip_entry.get_text()}, {name}")
+            clean_name = " ".join(str(name).replace(",", " ").strip().split())
+            existing = parse_csv_terms(self._vip_entry.get_text())
+            merged = _sanitize_terms(existing + ([clean_name] if clean_name else []), [])
+            norm_clean = normalize_match_text(clean_name)
+            added = bool(
+                norm_clean
+                and any(
+                    normalize_match_text(term) == norm_clean
+                    or (normalize_match_text(term) and normalize_match_text(term) in norm_clean)
+                    for term in merged
+                )
+            )
+            if not added:
+                self._save_status.get_style_context().remove_class("uzalo-status-ok")
+                self._save_status.set_text(
+                    "Không thể thêm VIP (tên > 80 ký tự hoặc đã đạt giới hạn 50 mục)"
+                )
+                return
             self._vip_entry.set_text(", ".join(merged))
             settings_store.load()
             settings_store.settings.attention.vip_contacts = merged
             settings_store.save()
+            record_feature_event("recent_vip_quick_add")
             self._save_status.get_style_context().add_class("uzalo-status-ok")
-            self._save_status.set_text(f'✓ Đã thêm "{name}" vào VIP')
+            self._save_status.set_text(f'✓ Đã thêm "{clean_name}" vào VIP')
             self._refresh_recent_vip_menu()
 
         def load_settings_into_form(self) -> None:

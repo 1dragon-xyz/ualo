@@ -129,6 +129,15 @@
         "uzalo/assets.py",
         "assets/brand"
       ]
+    },
+    "recent_vip_quick_add": {
+      "criticality": "optional",
+      "cost_tier": "free",
+      "state": "active",
+      "paths": [
+        "uzalo/attention.py",
+        "uzalo/ui_attention.py"
+      ]
     }
   }
 }

@@ -23,8 +23,8 @@ All launch media rendered locally (`$0` cloud SaaS, zero `ffmpeg zoompan` static
 
 | Asset | Path | Spec & Role |
 | :--- | :--- | :--- |
-| **Optical Brand Marks (`Option C`)** | [assets/brand/mark-display.svg](../assets/brand/mark-display.svg), [mark-micro.svg](../assets/brand/mark-micro.svg), [mark-symbolic.svg](../assets/brand/mark-symbolic.svg), [mark-unread.svg](../assets/brand/mark-unread.svg) | 4 synchronized G2 superellipse acoustic-wave `U` SVGs (`Quiet Slate` `#475569 -> #0F172A` + `#2DD4BF`/`#0D9488`, `q_det=100`, `pass^3`) |
-| **Real `2×` GTK Settings Capture** | [assets/screenshots/ualo-settings-dark-2x.png](../assets/screenshots/ualo-settings-dark-2x.png) | Clean `2×` headless GTK 3 capture displaying `"Ualo — Cài đặt Tập trung"` titlebar (`0` personal data) |
+| **Optical Brand Marks (`Option C`)** | [assets/brand/mark-display.svg](../assets/brand/mark-display.svg), [mark-micro.svg](../assets/brand/mark-micro.svg), [mark-symbolic.svg](../assets/brand/mark-symbolic.svg), [mark-unread.svg](../assets/brand/mark-unread.svg) | 4 synchronized G2 superellipse acoustic-wave `U` SVGs (`Luminous Teal` `#14B8A6 -> #0F766E -> #115E59` + `#2DD4BF` keyline, `q_det=100`, `pass^3`) |
+| **Real `2×` GTK Settings Capture** | [assets/screenshots/ualo-settings-dark-2x.png](../assets/screenshots/ualo-settings-dark-2x.png) | Clean `2×` headless GTK 3 capture displaying `"Ualo — Cài đặt Tập trung & Thông báo"` titlebar (`0` personal data) |
 | **Launch Promo (`16:9`)** | [assets/demo/ualo-v0.1.0-demo.mp4](../assets/demo/ualo-v0.1.0-demo.mp4) | `1920×1080`, `30 fps`, H.264 `yuv420p` (`+faststart`), `G5` `HyperFrames` + `VieNeu-TTS` (`-14 LUFS`), `Ualo` Option `C` branding, `Q_det=100` |
 | **Vertical Promo (`9:16`)** | [assets/demo/ualo-v0.1.0-demo-9x16.mp4](../assets/demo/ualo-v0.1.0-demo-9x16.mp4) | `1080×1920`, `30 fps`, `-14 LUFS`, `0` danger pixels inside `250/640/65/176px` Reels/Shorts/TikTok safe zones |
 | **Lightweight Demo GIF** | [assets/demo/ualo-v0.1.0-demo.gif](../assets/demo/ualo-v0.1.0-demo.gif) | Palette-optimized GIF derived from `G5` `16:9` master for GitHub Release / README / forums |
@@ -70,7 +70,7 @@ Bản phát hành công khai đầu tiên sau quá trình dùng hằng ngày (do
   - Nâng timeout thiết lập cuộc gọi đi `zcall` từ `15s -> 45s`, chuẩn hóa cổng P2P, bỏ cảnh báo giả `"Kết nối không ổn định"` khi đang đổ chuông.
   - Tự phục hồi icon khay hệ thống sau khi GNOME mở khóa màn hình và dọn sạch `app-ualo-*.scope` khi chạy `ualo --quit`.
 - **Attention Profiles (Điều phối tập trung):** 3 chế độ `active` (Tương tác nhanh), `calm` (Cân bằng — mặc định, không cướp phím), `deep_focus` (Tập trung sâu) + `--snooze`, gộp tin vào Ubuntu Notification Center (bấm thẻ mở thẳng hội thoại), Breakthrough cho VIP / từ khóa khẩn / gọi lặp lại 2 lần trong 3 phút, và Tóm tắt giờ nghỉ.
-- **An toàn & cài đặt gọn sạch:** Xác thực SHA-256 AppImage trước khi giải nén, thư mục cấu hình quyền `0700`/`0600`, zero telemetry (xem `PRIVACY.md`), không cần `sudo`, gỡ gọn bằng `./uninstall.sh`.
+- **An toàn & cài đặt gọn sạch:** Xác thực SHA-256 AppImage trước khi giải nén, thư mục cấu hình quyền `0700`/`0600`, zero remote telemetry (xem `PRIVACY.md`), không cần `sudo`, gỡ gọn bằng `./uninstall.sh`.
 
 ### Cài đặt nhanh (5 bước)
 1. Clone repo: `git clone https://github.com/1dragon-xyz/ualo.git && cd ualo`
@@ -93,7 +93,7 @@ Mình gom toàn bộ mấy bản vá dùng hằng ngày thành Ualo v0.1.0 (mã 
 - 1 lệnh `ualo` có cả chế độ Desktop Gọi Điện (PipeWire/Opus, ZaDark, gõ tiếng Việt fcitx5) lẫn chế độ Web Siêu Nhẹ (`ualo --web`)
 - Đã vá hộp đen `znotification` trên Wayland, tự phục hồi tray icon sau khi mở khóa GNOME, và nâng timeout gọi đi `zcall` lên 45s
 - Tích hợp Attention Profiles (`active` / `calm` / `deep_focus` + `--snooze`): gộp thông báo vào Ubuntu Notification Center, bấm vào nhảy thẳng hội thoại, vẫn cho phép VIP / từ khóa khẩn / gọi lại 2 lần vượt chặn
-- Không dùng bot/API trái phép, không telemetry, kiểm tra SHA-256 AppImage khi cài đặt, gỡ sạch bằng `./uninstall.sh`
+- Không dùng bot/API trái phép, không gửi telemetry ra ngoài, kiểm tra SHA-256 AppImage khi cài đặt, gỡ sạch bằng `./uninstall.sh`
 
 Bản này mình mới mở public để nhận góp ý thực tế trên các bản Ubuntu khác nhau. Anh em dùng Ubuntu test thử có lỗi gì cứ mở Issue giúp mình tại: https://github.com/1dragon-xyz/ualo
 ```
@@ -114,7 +114,7 @@ After dogfooding my own patches for weeks, I'm open-sourcing Ualo v0.1.0 (MIT, z
 • Dual-mode CLI: native PipeWire/Opus Desktop calling (`ualo`) + lightweight WebKit2GTK chat (`ualo --web`)
 • Real Wayland/GNOME fixes: suppressed blank `znotification` popups, GNOME lock-screen tray recovery, and 45s `zcall` outgoing setup timeout
 • Attention Profiles (`active` / `calm` / `deep_focus` + snooze): quiet Ubuntu Notification Center thread cards with VIP/repeat-call breakthrough
-• SHA-256 verified upstream AppImage install, 0700/0600 private dirs, zero telemetry, original Zalo client sessions only
+• SHA-256 verified upstream AppImage install, 0700/0600 private dirs, zero remote telemetry, original Zalo client sessions only
 
 Releasing publicly now to gather real-world feedback across Ubuntu setups.
 
@@ -140,7 +140,7 @@ Target file: `portfolio-hub/src/lib/portfolio-data.ts` (plus copy `store-assets/
     specs: [
       { label: "STACK", value: "Python // GTK 3 // Bash" },
       { label: "SURFACE", value: "Ubuntu Wayland & X11" },
-      { label: "PRIVACY", value: "SHA-256 // Zero Telemetry" },
+      { label: "PRIVACY", value: "SHA-256 // Zero Remote Telemetry" },
     ],
     architecture: [
       "Dual-mode launcher pairs SHA-256-verified native PipeWire/Opus calling with an ephemeral WebKit2GTK 4.1 Web Lite mode.",
@@ -181,7 +181,7 @@ Chạy Zalo trên Ubuntu Wayland/X11 không cần máy ảo Windows 6GB, không 
 • Gọi thoại/video mượt (PipeWire/Opus) + gõ tiếng Việt fcitx5 chỉ ~400 MB RAM
 • Chế độ Tập trung (Attention Profiles): gom thông báo, không cướp phím, vẫn cho VIP & gọi gấp vượt chặn
 • 1 lệnh 2 chế độ: gọi điện (`ualo`) hoặc Web siêu nhẹ chỉ chat (`ualo --web`)
-• Luồng Zalo gốc (không bot/API trái phép), kiểm tra SHA-256, zero telemetry
+• Luồng Zalo gốc (không bot/API trái phép), kiểm tra SHA-256, zero remote telemetry
 
 Cài đặt trong 30 giây:
 git clone https://github.com/1dragon-xyz/ualo.git && cd ualo

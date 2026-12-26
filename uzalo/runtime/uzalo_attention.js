@@ -34,6 +34,8 @@ const MAX_INBOX_ITEMS = 50;
 const TELEMETRY_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const TELEMETRY_KINDS = new Set(["uses", "errors", "timeouts", "aborts", "exposures"]);
 const TELEMETRY_MAX_WEEKS = 26;
+const MAX_NOTIF_ICON_BYTES = 4 * 1024 * 1024;
+const DEFAULT_UALO_VERSION = "v0.1.1";
 const SOUND_FILES = [
 	"/usr/share/sounds/Yaru/stereo/message-new-instant.oga",
 	"/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
@@ -637,7 +639,7 @@ function createAttentionController(options = {}) {
 			}
 		}
 		if (typeof rawIcon === "string" && rawIcon) {
-			if (rawIcon.startsWith("data:")) {
+			if (rawIcon.startsWith("data:image/") && rawIcon.length <= MAX_NOTIF_ICON_BYTES) {
 				if (nativeImageRef && typeof nativeImageRef.createFromDataURL === "function") {
 					try {
 						const img = nativeImageRef.createFromDataURL(rawIcon);
@@ -646,9 +648,12 @@ function createAttentionController(options = {}) {
 						}
 					} catch (_) {}
 				}
-			} else if (!rawIcon.startsWith("http://") && !rawIcon.startsWith("https://")) {
+			} else if (!rawIcon.startsWith("data:") && !rawIcon.startsWith("http://") && !rawIcon.startsWith("https://")) {
 				try {
-					if (fs.existsSync(rawIcon)) return rawIcon;
+					const st = fs.statSync(rawIcon);
+					if (st && st.isFile() && st.size > 0 && st.size <= MAX_NOTIF_ICON_BYTES) {
+						return rawIcon;
+					}
 				} catch (_) {}
 			}
 		}
@@ -822,11 +827,11 @@ function createAttentionController(options = {}) {
 			priorCount = Math.max(0, existing.length - 1);
 			callHistory.set(callerKey, existing);
 		} else {
-			if (isRecheck && prevCallerKey === "unknown" && callerKey !== "unknown") {
-				const prevHist = callHistory.get("unknown");
+			if (isRecheck && prevCallerKey && prevCallerKey !== callerKey && callerKey !== "unknown") {
+				const prevHist = callHistory.get(prevCallerKey);
 				if (prevHist && prevHist.length > 0) {
 					prevHist.pop();
-					if (prevHist.length === 0) callHistory.delete("unknown");
+					if (prevHist.length === 0) callHistory.delete(prevCallerKey);
 				}
 			}
 			const history = (callHistory.get(callerKey) || []).filter((ts) => now - ts <= windowSec);
@@ -979,7 +984,7 @@ function createAttentionController(options = {}) {
 			rec[kind] = prev + 1;
 			rec.distinct_users = 1;
 			rec.last_used_at = ts;
-			const effVersion = explicitVersion || (typeof wk.version === "string" && wk.version ? wk.version : "v0.1.0");
+			const effVersion = explicitVersion || (typeof wk.version === "string" && wk.version ? wk.version : DEFAULT_UALO_VERSION);
 			feats[featureId] = rec;
 			weeks[wkKey] = { version: effVersion, active_users: 1, features: feats };
 			const sortedWks = Object.keys(weeks).sort();
@@ -1393,7 +1398,16 @@ function createAttentionController(options = {}) {
 		if (ipcMain && typeof ipcMain.on === "function") {
 			ipcMain.on("uzalo-attention:v1-notify", (event, payload) => {
 				try {
-					event.returnValue = handleMessageNotification(payload || {});
+					const raw = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+					const rawIcon = typeof raw.icon === "string" ? raw.icon : "";
+					const safeIcon = rawIcon.startsWith("data:image/") && rawIcon.length <= MAX_NOTIF_ICON_BYTES ? rawIcon : null;
+					event.returnValue = handleMessageNotification({
+						title: typeof raw.title === "string" ? raw.title : "",
+						body: typeof raw.body === "string" ? raw.body : "",
+						tag: typeof raw.tag === "string" ? raw.tag : "",
+						icon: safeIcon,
+						silent: Boolean(raw.silent)
+					});
 				} catch (_) {
 					event.returnValue = null;
 				}

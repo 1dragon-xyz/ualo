@@ -66,9 +66,14 @@ def list_recent_vip_candidates(
     seen: set[str] = set()
     candidates: list[dict[str, str]] = []
     for entry in items:
-        sender = " ".join(str(entry.get("sender") or "").strip().split())
+        sender = " ".join(str(entry.get("sender") or "").replace(",", " ").strip().split())
         norm_sender = normalize_match_text(sender)
-        if not norm_sender or norm_sender in _GENERIC_SENDERS or norm_sender in seen:
+        if (
+            not norm_sender
+            or len(sender) > 80
+            or norm_sender in _GENERIC_SENDERS
+            or norm_sender in seen
+        ):
             continue
         if any(vip in norm_sender for vip in norm_vips):
             continue

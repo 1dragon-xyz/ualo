@@ -26,11 +26,12 @@ Khi cài đặt, `./install.sh` tải `VN-Linux-Family/zalo-for-linux` (`v26.12.
 3. **Phục hồi tray icon GNOME:** Kết hợp `powerMonitor` (`unlock-screen`/`resume`), D-Bus `StatusNotifierWatcher` watchdog (phân biệt lỗi mất watcher thực sự với timeout tạm thời), và re-probe đồng bộ trong `tray-host`.
 4. **Autostart & thoát sạch:** Định tuyến "Khởi động cùng hệ thống" qua `~/.local/bin/ualo --hidden` (giữ tương thích Ubuntu 24.04 AppArmor) và dọn sạch `app-ualo-*.scope` khi chạy `ualo --quit`.
 5. **Attention Profiles & nhận diện riêng:** Thay 9 icon tray/badge/window sang bộ icon quang học **Ualo** (`Luminous Teal` `#14B8A6 -> #0F766E -> #115E59` + viền `#2DD4BF`, rõ nét trên cả nền tối Yaru lẫn nền sáng) và gắn cầu nối thông báo cho Ubuntu Notification Center.
+6. **Cuộc gọi đến im lặng vẫn nghe máy được & VIP alias (`patch-v11`):** Giữ cuộc gọi đến ở chế độ `calm`/`deep_focus` luôn trả lời được mà không cướp phím đang gõ, đồng thời đánh giá lại quyền vượt chặn VIP (cả ở chế độ `calm` lẫn `deep_focus`) khi Zalo đổi từ alias sang tên thật.
 
 ---
 
 ## 3. Bảo mật & Quyền riêng tư
 
-- **Quyền riêng tư (Zero Telemetry):** xem [PRIVACY.md](../PRIVACY.md).
+- **Quyền riêng tư (Zero Remote Telemetry):** xem [PRIVACY.md](../PRIVACY.md).
 - **Mô hình bảo mật (`Tier: S1`), giới hạn `--no-sandbox` & báo cáo lỗ hổng:** xem [SECURITY.md](../SECURITY.md).
 - **Giấy phép:** [LICENSE](../LICENSE) (`MIT` cho toàn bộ mã nguồn Ualo; `BSD 3-Clause` cho engine Desktop tải riêng khi cài đặt).

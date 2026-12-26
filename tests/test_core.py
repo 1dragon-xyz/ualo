@@ -2517,7 +2517,8 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
               await winCtx.onEngineMessage({{ type: 'state', phase: 'outgoing', name: 'An' }});
               await winCtx.onEngineMessage({{ type: 'close', statusCode: 'serverUnreachable' }});
 
-              const data = JSON.parse(fs.readFileSync(telemPath, 'utf8'));
+              delete require.cache[require.resolve(telemPath)];
+              const data = require(telemPath);
               assert.strictEqual(data.schema, 'dragon.telemetry.v1');
               assert.strictEqual(data.repo, 'ualo');
               const mode = fs.statSync(telemPath).mode & 0o777;
@@ -2535,7 +2536,8 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
               // APP_NO_TELEMETRY=1 disables writes
               process.env.APP_NO_TELEMETRY = '1';
               assert.strictEqual(ctrl.recordTelemetry('notifications', 'uses'), false);
-              const after = JSON.parse(fs.readFileSync(telemPath, 'utf8'));
+              delete require.cache[require.resolve(telemPath)];
+              const after = require(telemPath);
               assert.strictEqual(after.weeks['2026-W52'].features.notifications.uses, 1);
             }})().catch((e) => {{ console.error(e); process.exit(1); }});
             """
@@ -2796,7 +2798,7 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
         v9_full = patched_v10
         v9_reverts = (
             (
-                'let incomingNotif = null;\nlet incomingNotifCaller = "";\nlet silentIncoming = null;\nlet silentAssetsDir = null;\nlet silentCallerSig = "";\nlet silentCallerKey = "";\nlet currentCallDecision = null;\nconst missedNotifs = new Set();\nfunction getCallerSig(state) {\n\tconst n = state && state.name ? String(state.name).trim() : "";\n\tconst inv = state && state.inviter ? String(state.inviter).trim() : "";\n\treturn `${n}|${inv}`;\n}',
+                'let incomingNotif = null;\nlet incomingNotifCaller = "";\nlet silentIncoming = null;\nlet silentAssetsDir = null;\nlet silentCallerSig = "";\nlet silentCallerKey = "";\nlet activeCallerSig = "";\nlet activeCallerKey = "";\nlet currentCallDecision = null;\nconst missedNotifs = new Set();\nfunction getCallerSig(state) {\n\tconst n = state && state.name ? String(state.name).trim() : "";\n\tconst inv = state && state.inviter ? String(state.inviter).trim() : "";\n\treturn `${n}|${inv}`;\n}',
                 'let incomingNotif = null;\nlet silentIncoming = null;\nlet currentCallDecision = null;\nconst missedNotifs = new Set();',
             ),
             (
@@ -2896,7 +2898,7 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
                 '\tready = false;',
             ),
             (
-                'function close() {\n\tsilentIncoming = null;\n\tsilentAssetsDir = null;\n\tsilentCallerSig = "";\n\tsilentCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+                'function close() {\n\tsilentIncoming = null;\n\tsilentAssetsDir = null;\n\tsilentCallerSig = "";\n\tsilentCallerKey = "";\n\tactiveCallerSig = "";\n\tactiveCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
                 'function close() {\n\tsilentIncoming = null;\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
             ),
         )
@@ -3125,7 +3127,9 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
 
             initial = panel._refresh_recent_vip_menu()
             self.assertEqual([c["sender"] for c in initial], ["Mẹ", "Sếp An"])
-            panel._add_vip_contact("Mẹ")
+            with mock.patch("uzalo.ui_attention.record_feature_event") as vip_rec_mock:
+                panel._add_vip_contact("Mẹ")
+            vip_rec_mock.assert_called_once_with("recent_vip_quick_add")
             self.assertEqual(
                 SettingsStore(config_dir=cfg_dir).settings.attention.vip_contacts,
                 ["Mẹ"],
@@ -3134,6 +3138,385 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
             remaining = panel._refresh_recent_vip_menu()
             self.assertEqual([c["sender"] for c in remaining], ["Sếp An"])
             win.destroy()
+
+    def test_version_parity_between_python_and_js_runtime(self) -> None:
+        js_path = (
+            Path(__file__).resolve().parent.parent
+            / "uzalo"
+            / "runtime"
+            / "uzalo_attention.js"
+        )
+        js_src = js_path.read_text(encoding="utf-8")
+        self.assertIn(f'const DEFAULT_UALO_VERSION = "v{__version__}";', js_src)
+
+    def test_x4_isolated_dbus_session_and_proc_exe_readlink(self) -> None:
+        # 1. /proc/<pid>/exe readlink -e check matching Linux desktop process targeting (no xvfb).
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(10)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            proc_exe = Path(f"/proc/{child.pid}/exe")
+            resolved = subprocess.check_output(
+                ["readlink", "-e", str(proc_exe)], text=True, timeout=5
+            ).strip()
+            self.assertEqual(resolved, os.path.realpath(sys.executable))
+        finally:
+            child.terminate()
+            child.wait(timeout=5)
+
+        # 2. Isolated dbus-run-session probe invoking real gdbus + attention controller without xvfb.
+        dbus_bin = shutil.which("dbus-run-session")
+        gdbus_bin = shutil.which("gdbus")
+        node_bin = shutil.which("node")
+        if dbus_bin and gdbus_bin and node_bin:
+            runtime_js = (
+                Path(__file__).resolve().parent.parent
+                / "uzalo"
+                / "runtime"
+                / "uzalo_attention.js"
+            )
+            with tempfile.TemporaryDirectory() as tmp:
+                driver = f"""
+                const assert = require('assert');
+                const {{ createAttentionController, checkProcessTrayRegistered }} = require({json.dumps(str(runtime_js))});
+                const ctrl = createAttentionController({{
+                  settingsPath: {json.dumps(str(Path(tmp) / 'cfg' / 'settings.json'))},
+                  inboxPath: {json.dumps(str(Path(tmp) / 'data' / 'inbox.json'))},
+                  telemetryPath: {json.dumps(str(Path(tmp) / 'state' / 'telemetry.json'))},
+                  platform: 'linux',
+                  pid: process.pid
+                }});
+                checkProcessTrayRegistered({{ pid: process.pid, platform: 'linux' }}, (res) => {{
+                  assert.strictEqual(res.watcherAvailable, false);
+                  assert.strictEqual(res.registered, false);
+                  assert.strictEqual(res.transientError, undefined);
+                  const reg = ctrl.register({{ app: {{ on: () => {{}} }}, rebuildTray: () => true }});
+                  assert.strictEqual(typeof reg.verifyAndHealTray, 'function');
+                }});
+                """
+                proc = subprocess.run(
+                    [dbus_bin, "--", node_bin, "-e", driver],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+
+    def test_split_critic_security_and_edge_regressions(self) -> None:
+        # 1. Recent VIP sanitizer handles commas, >80-char names, underscores, and 50-item cap
+        import time as _time
+        from uzalo.ui_attention import build_attention_panel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "cfg"
+            inbox = InboxStore(path=Path(tmp) / "inbox.json")
+            now = int(_time.time())
+            inbox.record_event(
+                item_id="msg:comma",
+                kind="message",
+                priority="normal",
+                sender="Nhóm Sales, Marketing",
+                preview="hi",
+                now_ts=now - 10,
+            )
+            inbox.record_event(
+                item_id="msg:long",
+                kind="message",
+                priority="normal",
+                sender="x" * 85,
+                preview="too long",
+                now_ts=now - 5,
+            )
+            inbox.record_event(
+                item_id="msg:under",
+                kind="message",
+                priority="normal",
+                sender="nguyen_van_a",
+                preview="underscore",
+                now_ts=now - 20,
+            )
+            cands = list_recent_vip_candidates(inbox, [], now_ts=now)
+            self.assertEqual(
+                [c["sender"] for c in cands],
+                ["Nhóm Sales Marketing", "nguyen_van_a"],
+            )
+
+            os.environ.setdefault("GDK_BACKEND", "wayland,x11")
+            import gi
+
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk
+
+            store = SettingsStore(config_dir=cfg_dir)
+            panel = build_attention_panel(settings_store=store, inbox_store=inbox)
+            win = Gtk.Window()
+            win.add(panel.root)
+            panel.root.show_all()
+            panel._refresh_recent_vip_menu()
+            lbl_pairs = []
+            for child in panel._recent_vip_box.get_children():
+                for sub in child.get_child().get_children():
+                    if isinstance(sub, Gtk.Label):
+                        lbl_pairs.append((sub.get_label(), sub.get_text()))
+            self.assertIn(("💬 nguyen__van__a", "💬 nguyen_van_a"), lbl_pairs)
+
+            with mock.patch("uzalo.ui_attention.record_feature_event") as rec_mock:
+                panel._add_vip_contact("An, Kế toán")
+                self.assertEqual(
+                    SettingsStore(config_dir=cfg_dir).settings.attention.vip_contacts,
+                    ["An Kế toán"],
+                )
+                self.assertEqual(rec_mock.call_count, 1)
+
+                panel._add_vip_contact("y" * 85)
+                self.assertEqual(rec_mock.call_count, 1)
+                self.assertIn("Không thể thêm VIP", panel._save_status.get_text())
+            win.destroy()
+
+        # 2. IPC v1-notify blocks /dev/zero icon paths; calm-mode alias VIP race & A->B->A recheck
+        node_bin = shutil.which("node")
+        if node_bin:
+            runtime_js = (
+                Path(__file__).resolve().parent.parent
+                / "uzalo"
+                / "runtime"
+                / "uzalo_attention.js"
+            )
+            raw_incoming = (
+                '"use strict";\n'
+                'const path = require("path");\n'
+                'const translate = (k) => k;\n'
+                'const place = () => ({ x: 0, y: 0, width: 344, height: 232 });\n'
+                'let win = null;\n'
+                'let ready = false, pending = null, onUserClose = null, locale = "vi";\n'
+                'function setOnUserClose(h) { onUserClose = h; }\n'
+                'function show(state, assetsDir) {\n'
+                '\tconst { BrowserWindow } = require("electron");\n'
+                '\tpending = state;\n'
+                '\tif (win && !win.isDestroyed()) {\n'
+                '\t\twin.setBounds(place(state));\n'
+                '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                '\t\treturn;\n'
+                '\t}\n'
+                '\tready = false;\n'
+                '\tconst notice = win = new BrowserWindow({\n'
+                '\t\tshow: false,\n'
+                '\t\ttitle: "Zalo: " + translate("incoming"),\n'
+                '\t});\n'
+                '\tnotice.webContents.on("did-finish-load", () => {\n'
+                '\t\tif (win !== notice || notice.isDestroyed()) return;\n'
+                '\t\tready = true;\n'
+                '\t\tif (pending) notice.webContents.send("zcall-incoming-state", pending);\n'
+                '\t\tnotice.showInactive();\n'
+                "\t\t// alwaysOnTop of the constructor does not reach a window shown later (X11:\n"
+                "\t\t// no _NET_WM_STATE_ABOVE, the notice stayed under Zalo's main window).\n"
+                '\t\tnotice.setAlwaysOnTop(true);\n'
+                '\t\tnotice.moveTop();\n'
+                '\t\tnotice.flashFrame(true);\n'
+                '\t});\n'
+                '\tnotice.on("close", () => {\n'
+                '\t\t// The engine-driven close() clears `win` first; reaching here with the\n'
+                '\t\t// notice still current means the user closed it, which declines the call.\n'
+                '\t\tif (win !== notice) return;\n'
+                '\t\twin = null; ready = false; pending = null;\n'
+                '\t});\n'
+                '\tnotice.on("closed", () => {\n'
+                '\t\tif (win !== notice) return;\n'
+                '\t\twin = null; ready = false; pending = null;\n'
+                '\t});\n'
+                '\tnotice.loadFile("incoming.html");\n'
+                '}\n'
+                'function close() {\n'
+                '\tconst notice = win; win = null; ready = false; pending = null;\n'
+                '\tif (notice && !notice.isDestroyed()) notice.destroy();\n'
+                '}\n'
+                'function setLocale(nextLocale) {\n'
+                '\tif (win && !win.isDestroyed()) {\n'
+                '\t\twin.setTitle("Zalo: " + translate("incoming"));\n'
+                '\t}\n'
+                '}\n'
+                'function isOpen() {\n'
+                '\treturn !!(win && !win.isDestroyed());\n'
+                '}\n'
+                'module.exports = {\n'
+                '\tshow,\n'
+                '\tclose,\n'
+                '\tisOpen,\n'
+                '\tsetLocale,\n'
+                '\tsetOnUserClose\n'
+                '};\n'
+            )
+            patched_v11, changed = patch_zcall_incoming_js(raw_incoming)
+            self.assertEqual(changed, True)
+            _, second = patch_zcall_incoming_js(patched_v11)
+            self.assertEqual(second, False)
+            # Also verify v10 -> v11 in-place upgrade produces exact parity with fresh patch_zcall_incoming_js
+            v10_sim = patched_v11
+            v10_reverts = (
+                (
+                    'let silentCallerKey = "";\nlet activeCallerSig = "";\nlet activeCallerKey = "";\nlet currentCallDecision = null;',
+                    'let silentCallerKey = "";\nlet currentCallDecision = null;',
+                ),
+                (
+                    '\tif (win && !win.isDestroyed()) {\n'
+                    '\t\twin.setBounds(place(state));\n'
+                    '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                    '\t\tconst prevSig = activeCallerSig;\n'
+                    '\t\tconst prevKey = activeCallerKey;\n'
+                    '\t\tconst nextSig = getCallerSig(state);\n'
+                    '\t\tlet upgradedToPriority = false;\n'
+                    '\t\tif (nextSig !== prevSig && global.__uzaloAttention && typeof global.__uzaloAttention.evaluateIncomingCall === "function") {\n'
+                    '\t\t\tactiveCallerSig = nextSig;\n'
+                    '\t\t\tconst prevPriority = currentCallDecision ? currentCallDecision.priority : "normal";\n'
+                    '\t\t\tconst reDecision = global.__uzaloAttention.evaluateIncomingCall(state, { recheck: true, prevCallerKey: prevKey });\n'
+                    '\t\t\tcurrentCallDecision = reDecision;\n'
+                    '\t\t\tactiveCallerKey = (reDecision && reDecision.callerKey) || activeCallerKey;\n'
+                    '\t\t\tconst isNowUrgent = Boolean(reDecision && (reDecision.priority === "vip" || reDecision.priority === "critical"));\n'
+                    '\t\t\tconst wasUrgent = prevPriority === "vip" || prevPriority === "critical";\n'
+                    '\t\t\tif (isNowUrgent && !wasUrgent) {\n'
+                    '\t\t\t\tupgradedToPriority = true;\n'
+                    '\t\t\t\tif (typeof win.flashFrame === "function") win.flashFrame(true);\n'
+                    '\t\t\t}\n'
+                    '\t\t}\n'
+                    '\t\tif (incomingNotif && (upgradedToPriority || nextSig !== prevSig)) {\n'
+                    '\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n'
+                    '\t\t}\n'
+                    '\t\treturn;\n'
+                    '\t}',
+                    '\tif (win && !win.isDestroyed()) {\n'
+                    '\t\twin.setBounds(place(state));\n'
+                    '\t\tif (ready) win.webContents.send("zcall-incoming-state", state);\n'
+                    '\t\tconst nextCaller = state && state.name ? String(state.name) : "";\n'
+                    '\t\tif (incomingNotif && nextCaller && nextCaller !== incomingNotifCaller) {\n'
+                    '\t\t\tshowIncomingOsNotification(state, assetsDir, currentCallDecision);\n'
+                    '\t\t}\n'
+                    '\t\treturn;\n'
+                    '\t}',
+                ),
+                (
+                    '\tsilentCallerKey = "";\n\tactiveCallerSig = getCallerSig(state);\n\tactiveCallerKey = (decision && decision.callerKey) || "";\n\tready = false;',
+                    '\tsilentCallerKey = "";\n\tready = false;',
+                ),
+                (
+                    '\tsilentCallerKey = "";\n\tactiveCallerSig = "";\n\tactiveCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+                    '\tsilentCallerKey = "";\n\tcurrentCallDecision = null;\n\tcloseIncomingOsNotification();',
+                ),
+            )
+            for new_s, old_s in v10_reverts:
+                self.assertIn(new_s, v10_sim)
+                v10_sim = v10_sim.replace(new_s, old_s, 1)
+            upgraded_v11, ch_v11 = patch_zcall_incoming_js(v10_sim)
+            self.assertEqual(ch_v11, True)
+            self.assertEqual(upgraded_v11, patched_v11)
+
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg_file = Path(tmp) / "settings.json"
+                cfg_file.write_text(
+                    json.dumps(
+                        {
+                            "attention": {
+                                "mode": "calm",
+                                "calm_call_no_focus_steal": True,
+                                "vip_contacts": ["Mẹ"],
+                                "repeat_call_breakthrough": True,
+                                "repeat_call_window_sec": 180,
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                driver = f"""
+                const assert = require('assert');
+                const vm = require('vm');
+                const EventEmitter = require('events');
+                const {{ createAttentionController }} = require({json.dumps(str(runtime_js))});
+                let clock = 2000;
+                const ipcHandlers = new Map();
+                const notifRecords = [];
+                const wins = [];
+                class FakeNotif extends EventEmitter {{
+                  constructor(opts) {{ super(); this.opts = opts; notifRecords.push(this); }}
+                  static isSupported() {{ return true; }}
+                  show() {{}}
+                  close() {{ this.emit('close'); }}
+                }}
+                class FakeWin extends EventEmitter {{
+                  constructor() {{ super(); this.destroyed = false; this.flashed = false; this.webContents = new EventEmitter(); this.webContents.send = () => {{}}; wins.push(this); }}
+                  isDestroyed() {{ return this.destroyed; }}
+                  setBounds() {{}}
+                  setAlwaysOnTop() {{}}
+                  moveTop() {{}}
+                  show() {{}}
+                  showInactive() {{}}
+                  focus() {{}}
+                  flashFrame(v) {{ this.flashed = Boolean(v); }}
+                  loadFile() {{}}
+                  destroy() {{ this.destroyed = true; }}
+                }}
+                const ctrl = createAttentionController({{
+                  settingsPath: {json.dumps(str(cfg_file))},
+                  inboxPath: {json.dumps(str(Path(tmp) / 'inbox.json'))},
+                  telemetryPath: {json.dumps(str(Path(tmp) / 'telemetry.json'))},
+                  platform: 'linux',
+                  nowFn: () => clock
+                }});
+                ctrl.register({{
+                  app: new EventEmitter(),
+                  BrowserWindow: FakeWin,
+                  Notification: FakeNotif,
+                  ipcMain: {{ on: (ch, fn) => ipcHandlers.set(ch, fn) }}
+                }});
+
+                // IPC v1-notify drops /dev/zero icon path
+                const evt = {{ returnValue: null }};
+                ipcHandlers.get('uzalo-attention:v1-notify')(evt, {{ title: 'An', body: 'hi', icon: '/dev/zero' }});
+                assert.strictEqual(notifRecords.length, 1);
+                assert.notStrictEqual(notifRecords[0].opts.icon, '/dev/zero');
+
+                // A -> B -> A recheck on same call does NOT falsely trigger repeat breakthrough
+                const d1 = ctrl.evaluateIncomingCall({{ name: 'Nguyen Thi X' }});
+                const d2 = ctrl.evaluateIncomingCall({{ name: 'Anh Khach A' }}, {{ recheck: true, prevCallerKey: d1.callerKey }});
+                const d3 = ctrl.evaluateIncomingCall({{ name: 'Nguyen Thi X' }}, {{ recheck: true, prevCallerKey: d2.callerKey }});
+                assert.strictEqual(d3.isRepeatBreakthrough, false);
+                assert.strictEqual(d3.priority, 'normal');
+
+                // Calm-mode alias VIP race re-evaluates, flashes win, and upgrades notif to [VIP]
+                const mod = {{ exports: {{}} }};
+                const stubReq = (n) => n === 'electron' ? {{ BrowserWindow: FakeWin, Notification: FakeNotif }} : (n === 'child_process' ? {{ execFile: (_c, _a, _o, cb) => cb && cb(null) }} : require(n));
+                vm.runInNewContext({json.dumps(patched_v11)}, {{
+                  module: mod,
+                  exports: mod.exports,
+                  require: stubReq,
+                  process: {{ ...process, platform: 'linux' }},
+                  global: {{ __uzaloAttention: ctrl }},
+                  place: () => ({{ x: 0, y: 0, width: 320, height: 120 }}),
+                  translate: (k) => k,
+                  win: null,
+                  ready: false,
+                  pending: null
+                }});
+                // Materialize window via did-finish-load inside patch script: inspect via FakeWin instance
+                clock += 300;
+                mod.exports.show({{ name: 'Nguyen Van Y' }}, '/tmp');
+                wins[wins.length - 1].webContents.emit('did-finish-load');
+                assert.strictEqual(wins[wins.length - 1].flashed, false);
+                clock += 0.005;
+                mod.exports.show({{ name: 'Mẹ' }}, '/tmp');
+                assert.strictEqual(wins[wins.length - 1].flashed, true);
+                assert.strictEqual(notifRecords[notifRecords.length - 1].opts.urgency, 'critical');
+                assert.strictEqual(notifRecords[notifRecords.length - 1].opts.title.includes('[VIP]'), true);
+                """
+                proc = subprocess.run(
+                    [node_bin, "-e", driver],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
 
 
 if __name__ == "__main__":
