@@ -156,7 +156,7 @@ components:
 - **G5 Audio-First Launch Trailers (`assets/demo/`):** `HyperFrames` + `VieNeu-TTS` (`-14.3 LUFS`, `0` silent HTML slideshows, `0` `ffmpeg zoompan`) + `Nano Banana 3` 2.5D art + `Ualo` Option `C` logo across `16:9` (`1280×720`) and `9:16` (`1080×1920`) with `video_gate.py Q_det=100` and WCAG 1.2 `.vtt` captions.
 
 ## 5. Distribution, Content & Growth Loop
-- **Readiness Stage:** `public-live` (`v0.1.0` Wave A + `1dragon.xyz` + YouTube LIVE; `v0.1.1` staged locally under `WIP=4`).
-- **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.5` 2-Wave rollout: Wave A public `github.com/1dragon-xyz/ualo` & `v0.1.0` LIVE + `1dragon.xyz` / YouTube LIVE; remaining Wave-B channels ready for attestation).
+- **Readiness Stage:** `public-live` (`v0.1.2` Wave A + `1dragon.xyz` + YouTube LIVE).
+- **Maintenance Posture & Launch Tier:** `Active (Direct Public M1 -> M3 -> M4/M5)` · **`Public Launch`** (`Playbook v3.5` 2-Wave rollout: Wave A public `github.com/1dragon-xyz/ualo` & `v0.1.2` LIVE + `1dragon.xyz` / YouTube LIVE; remaining Wave-B channels ready for attestation).
 - **Growth Accounting & Two-Wall Safety:** Track strictly **`Reach -> Attempts -> Confirmed Completions`** (`unknown` stays `unknown`; downloads/clones != completions) with `48h / 7d / 14d` post-ship checks. Gate Wave A and Wave B separately via explicit interactive owner chat `APPROVE`.
 - **Umbrella Conventions:** Standalone `1dragon.xyz` invisible-umbrella product face (zero shared consumer trade dress).
