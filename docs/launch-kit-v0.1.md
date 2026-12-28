@@ -1,4 +1,4 @@
-# Ualo `v0.1.0` — Public Launch & Wave-B Growth Packet (Playbook `v3.4`)
+# Ualo `v0.1.2` — Public Launch & Wave-B Growth Packet (Playbook `v3.5`)
 
 > **Posture & Launch Tier:** **Active (`M1 -> Direct Public M3 -> M4/M5`)** · **`Public Launch`** — dogfooded daily on Ubuntu Wayland; flipping existing private repo `github.com/1dragon-xyz/ualo` to public and releasing `v0.1.0` with locked **`Ualo` Option `C`** optical logo, Brand-Safe `<h1>` social cards (`Hook A`), and `G5` audio-first promo media ready to fire at `T-0`.
 > **Two-Wall Safety Rule:** Wave A (flip `1dragon-xyz/ualo` private->public, push tag & publish release) and Wave B (`1dragon.xyz` card sync, Ubuntu VN community share, X/LinkedIn posts) execute ONLY after explicit interactive owner chat `APPROVE`; unattended timers stay strictly read-only/draft-only.
@@ -7,7 +7,7 @@
 
 ## 1. Canonical Release Brief & Baseline Counts
 
-- **Product & Version:** `Ualo` (*for Zalo on Ubuntu*) · `v0.1.0` · MIT License.
+- **Product & Version:** `Ualo` (*for Zalo on Ubuntu*) · `v0.1.2` · MIT License.
 - **Target Users:** Vietnamese developers, PMs, and knowledge workers using Ubuntu (Wayland/X11) daily who need reliable Zalo voice/video calling and calm chat without booting a 4–8 GB Windows VM.
 - **Lived Friction Solved:** Running Zalo on Ubuntu usually forces an ugly trade-off — a heavy Windows VM (`4–8 GB` RAM), fragile Wine audio/mic setups, browser tabs that block voice/video calls, risky unofficial API libraries (`zca-js`), or raw AppImages that spawn blank black `znotification` boxes on Wayland, lose tray icons after GNOME screen lock, and drop outgoing `zcall` setups at 15 seconds.
 - **First Observable Value:** Run `./install.sh` (zero `sudo`, SHA-256 verified) -> launch `ualo` for native PipeWire/Opus calling + Wayland `zcap` + `fcitx5` Vietnamese typing, or `ualo --web` for lightweight chat, and switch Attention Profiles (`active` / `calm` / `deep_focus`) from the tray or `ualo --settings`.
