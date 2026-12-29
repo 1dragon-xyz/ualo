@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Mapping
+from dataclasses import dataclass
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -39,6 +42,148 @@ from uzalo.config import (
 from uzalo.telemetry import record_feature_event
 
 
+_REPO_CLONE_URL = "https://github.com/1dragon-xyz/ualo.git"
+_DETACHED_STARTUP_VERIFY_SEC = 0.4
+
+
+class LaunchError(RuntimeError):
+    """Raised when launching a detached desktop or browser process fails immediately."""
+
+
+@dataclass(frozen=True)
+class CrashRecoveryDecision:
+    """Decision returned by the WebKit crash backoff tracker."""
+
+    should_retry: bool
+    delay_seconds: int
+    attempt: int
+    max_retries: int
+
+
+class _WebCrashBackoff:
+    """Bounded exponential backoff tracker for WebKit web-process crashes."""
+
+    def __init__(
+        self,
+        *,
+        max_retries: int = 3,
+        base_delay_sec: int = 2,
+        max_delay_sec: int = 16,
+        stable_reset_sec: float = 60.0,
+    ) -> None:
+        self.max_retries = max(0, int(max_retries))
+        self.base_delay_sec = max(1, int(base_delay_sec))
+        self.max_delay_sec = max(self.base_delay_sec, int(max_delay_sec))
+        self.stable_reset_sec = max(1.0, float(stable_reset_sec))
+        self._attempts = 0
+        self._last_crash_at: float | None = None
+
+    def record_crash(self, now: float | None = None) -> CrashRecoveryDecision:
+        ts = time.monotonic() if now is None else float(now)
+        if (
+            self._last_crash_at is not None
+            and (ts - self._last_crash_at) >= self.stable_reset_sec
+        ):
+            self._attempts = 0
+        self._last_crash_at = ts
+        self._attempts += 1
+        if self._attempts > self.max_retries:
+            return CrashRecoveryDecision(
+                should_retry=False,
+                delay_seconds=0,
+                attempt=self._attempts,
+                max_retries=self.max_retries,
+            )
+        delay = min(
+            self.max_delay_sec,
+            self.base_delay_sec * (2 ** (self._attempts - 1)),
+        )
+        return CrashRecoveryDecision(
+            should_retry=True,
+            delay_seconds=int(delay),
+            attempt=self._attempts,
+            max_retries=self.max_retries,
+        )
+
+    def reset(self) -> None:
+        self._attempts = 0
+        self._last_crash_at = None
+
+
+def _resolve_install_script_path(app_file: Path | None = None) -> Path | None:
+    """Return the absolute path to install.sh next to this package if present."""
+    base = Path(app_file) if app_file is not None else Path(__file__)
+    candidate = base.resolve().parent.parent / "install.sh"
+    return candidate if candidate.is_file() else None
+
+
+def _build_recovery_command(install_script: Path | None = None) -> str:
+    """Return an exact runnable install/reinstall command."""
+    script = (
+        install_script
+        if install_script is not None
+        else _resolve_install_script_path()
+    )
+    if script is not None and script.is_file():
+        return f"bash {shlex.quote(str(script))}"
+    return f"git clone {_REPO_CLONE_URL} && cd ualo && ./install.sh"
+
+
+def _format_recovery_message(
+    summary: str, install_script: Path | None = None
+) -> str:
+    """Format a user-facing Vietnamese error message with exact recovery commands."""
+    cmd = _build_recovery_command(install_script)
+    return (
+        f"{summary}\n"
+        f"Chạy lệnh cài lại: {cmd}\n"
+        f"Hoặc kiểm tra hệ thống: {PRG_NAME} --self-test"
+    )
+
+
+def _handle_desktop_call_launch_result(
+    rc: int,
+    err_msg: str,
+    *,
+    on_success: object,
+    on_error: object,
+) -> None:
+    """Dispatch call-mode notification only when detached launch actually succeeded."""
+    if rc == 0:
+        if callable(on_success):
+            on_success()
+    else:
+        if callable(on_error):
+            on_error(err_msg)
+
+
+def _detect_display_server(env: Mapping[str, str] | None = None) -> str:
+    """Detect whether the current Linux session runs on Wayland, X11, or unknown."""
+    source = os.environ if env is None else env
+    session_type = source.get("XDG_SESSION_TYPE", "").strip().lower()
+    wayland_display = source.get("WAYLAND_DISPLAY", "").strip()
+    x11_display = source.get("DISPLAY", "").strip()
+    if session_type == "wayland":
+        return "wayland" if (wayland_display or not x11_display) else "x11"
+    if session_type == "x11":
+        return "x11"
+    if wayland_display:
+        return "wayland"
+    if x11_display:
+        return "x11"
+    return "unknown"
+
+
+def _build_chrome_platform_flags(env: Mapping[str, str] | None = None) -> list[str]:
+    """Build Chromium Ozone/IME flags matching the detected display server."""
+    display_server = _detect_display_server(env)
+    if display_server == "wayland":
+        return ["--ozone-platform=wayland", "--enable-wayland-ime"]
+    if display_server == "x11":
+        return ["--ozone-platform=x11"]
+    return ["--ozone-platform-hint=auto"]
+
+
 def _configure_env_before_webkit(self_test: bool = False) -> None:
     """Apply WebKit2GTK environment flags before importing Gdk/WebKit2."""
     if self_test:
@@ -52,10 +197,79 @@ def _configure_env_before_webkit(self_test: bool = False) -> None:
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
 
+def _check_systemd_unit_status(
+    systemctl: str, unit_name: str, env: dict[str, str]
+) -> tuple[str, str]:
+    """Query a transient systemd user unit to distinguish running, clean exit, or immediate crash."""
+    try:
+        proc = subprocess.run(
+            [
+                systemctl,
+                "--user",
+                "show",
+                unit_name,
+                "--property=ActiveState,SubState,Result,ExecMainStatus",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ("running", "")
+    if proc.returncode != 0:
+        return ("running", "")
+
+    props: dict[str, str] = {}
+    for line in proc.stdout.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            props[key.strip()] = value.strip()
+
+    active_state = props.get("ActiveState", "")
+    sub_state = props.get("SubState", "")
+    result = props.get("Result", "")
+    exec_status = props.get("ExecMainStatus", "")
+
+    if (
+        active_state == "failed"
+        or sub_state == "failed"
+        or (result and result not in ("success", "done"))
+    ):
+        try:
+            subprocess.run(
+                [systemctl, "--user", "reset-failed", unit_name],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                timeout=2,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+        reason = (
+            f"Dịch vụ {unit_name} thoát ngay sau khi khởi chạy "
+            f"(result={result or 'failed'}, status={exec_status or 'unknown'})."
+        )
+        return ("failed", reason)
+
+    if active_state == "inactive" and result in ("success", "done"):
+        return ("done", "")
+    return ("running", "")
+
+
 def _spawn_detached(
-    cmd: list[str], extra_env: dict[str, str] | None = None
+    cmd: list[str],
+    extra_env: dict[str, str] | None = None,
+    *,
+    verify_startup_sec: float = 0.0,
 ) -> None:
     """Spawn a GUI process isolated via systemd-run --user, falling back to Popen."""
+    if not cmd:
+        raise LaunchError("Lệnh khởi chạy trống.")
     env = os.environ.copy()
     if extra_env:
         env.update(extra_env)
@@ -64,37 +278,95 @@ def _spawn_detached(
         setenv_args = [f"--setenv={k}={v}" for k, v in (extra_env or {}).items()]
         # Escape `$` as `$$` so systemd-run service mode does not expand `${VAR}` in URIs.
         escaped_cmd = [arg.replace("$", "$$") for arg in cmd]
-        launch_cmd = [
-            systemd_run,
-            "--user",
-            "--no-block",
-            "--collect",
-            *setenv_args,
-            "--",
-            *escaped_cmd,
-        ]
-        try:
-            proc = subprocess.run(
-                launch_cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=env,
-                timeout=5,
-                check=False,
-            )
-            if proc.returncode == 0:
+        systemctl = shutil.which("systemctl") if verify_startup_sec > 0 else None
+        if verify_startup_sec > 0 and systemctl:
+            unit_name = f"{PRG_NAME}-launch-{os.getpid()}-{time.monotonic_ns()}.service"
+            launch_cmd = [
+                systemd_run,
+                "--user",
+                f"--unit={unit_name}",
+                "--service-type=exec",
+                *setenv_args,
+                "--",
+                *escaped_cmd,
+            ]
+            try:
+                proc = subprocess.run(
+                    launch_cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                    timeout=5,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    deadline = time.monotonic() + verify_startup_sec
+                    while True:
+                        state, reason = _check_systemd_unit_status(
+                            systemctl, unit_name, env
+                        )
+                        if state == "failed":
+                            raise LaunchError(reason)
+                        if state == "done":
+                            return
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            return
+                        time.sleep(min(0.05, remaining))
+            except (OSError, subprocess.SubprocessError):
+                pass
+        elif verify_startup_sec <= 0:
+            launch_cmd = [
+                systemd_run,
+                "--user",
+                "--no-block",
+                "--collect",
+                *setenv_args,
+                "--",
+                *escaped_cmd,
+            ]
+            try:
+                proc = subprocess.run(
+                    launch_cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                    timeout=5,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    return
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+    try:
+        child = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            env=env,
+        )
+    except OSError as exc:
+        raise LaunchError(f"Không thể khởi chạy {cmd[0]}: {exc}") from exc
+
+    if verify_startup_sec > 0:
+        deadline = time.monotonic() + verify_startup_sec
+        while True:
+            rc = child.poll()
+            if isinstance(rc, int):
+                if rc != 0:
+                    raise LaunchError(
+                        f"Tiến trình {Path(cmd[0]).name} thoát ngay sau khi khởi chạy (mã lỗi {rc})."
+                    )
                 return
-        except (OSError, subprocess.SubprocessError):
-            pass
-    subprocess.Popen(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        env=env,
-    )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(0.05, remaining))
 
 
 def _decide_web_navigation_action(uri: str, *, is_user_gesture: bool) -> str:
@@ -225,22 +497,22 @@ def _resolve_desktop_launch() -> tuple[Path, dict[str, str]] | None:
     return None
 
 
-def _launch_desktop_mode(
+def _launch_desktop_checked(
     minimized: bool = False,
     detach: bool = False,
     extra_args: list[str] | None = None,
-) -> int:
-    """Launch the call-enabled Ualo Desktop Linux engine."""
+    *,
+    verify_startup_sec: float = _DETACHED_STARTUP_VERIFY_SEC,
+) -> tuple[int, str]:
+    """Launch the call-enabled Ualo Desktop engine and return (exit_code, error_message)."""
     resolved = _resolve_desktop_launch()
     if resolved is None:
         record_feature_event("desktop_launch", kind="errors")
-        print(
-            "Không tìm thấy bộ gọi điện Ualo Desktop. Hãy chạy ./install.sh trong thư mục mã nguồn để tải về.",
-            file=sys.stderr,
+        return (
+            1,
+            _format_recovery_message("Không tìm thấy bộ gọi điện Ualo Desktop."),
         )
-        return 1
 
-    record_feature_event("desktop_launch")
     exe_path, extra_env = resolved
     cmd = [str(exe_path), "--no-sandbox"]
     if minimized:
@@ -249,16 +521,57 @@ def _launch_desktop_mode(
         cmd.extend(extra_args)
 
     if detach:
-        _spawn_detached(cmd, extra_env=extra_env)
-        return 0
+        try:
+            _spawn_detached(
+                cmd,
+                extra_env=extra_env,
+                verify_startup_sec=verify_startup_sec,
+            )
+        except (LaunchError, OSError) as exc:
+            record_feature_event("desktop_launch", kind="errors")
+            return (
+                1,
+                _format_recovery_message(f"Không thể mở Ualo Desktop: {exc}"),
+            )
+        record_feature_event("desktop_launch")
+        return (0, "")
+
+    record_feature_event("desktop_launch")
     env = os.environ.copy()
     env.update(extra_env)
-    os.execvpe(cmd[0], cmd, env)
-    return 0
+    try:
+        os.execvpe(cmd[0], cmd, env)
+    except OSError as exc:
+        record_feature_event("desktop_launch", kind="errors")
+        return (
+            1,
+            _format_recovery_message(f"Không thể thực thi {cmd[0]}: {exc}"),
+        )
+    return (0, "")
 
 
-def _launch_chrome_mode(detach: bool = False) -> int:
-    """Launch an isolated minimalist Google Chrome --app window for chat.zalo.me."""
+def _launch_desktop_mode(
+    minimized: bool = False,
+    detach: bool = False,
+    extra_args: list[str] | None = None,
+) -> int:
+    """Launch the call-enabled Ualo Desktop Linux engine."""
+    rc, err_msg = _launch_desktop_checked(
+        minimized=minimized,
+        detach=detach,
+        extra_args=extra_args,
+    )
+    if rc != 0 and err_msg:
+        print(err_msg, file=sys.stderr)
+    return rc
+
+
+def _launch_chrome_checked(
+    detach: bool = False,
+    *,
+    verify_startup_sec: float = _DETACHED_STARTUP_VERIFY_SEC,
+) -> tuple[int, str]:
+    """Launch an isolated minimalist Google Chrome --app window and return (exit_code, error_message)."""
     chrome_bin = (
         shutil.which("google-chrome-stable")
         or shutil.which("google-chrome")
@@ -267,13 +580,12 @@ def _launch_chrome_mode(detach: bool = False) -> int:
     )
     if not chrome_bin:
         record_feature_event("chrome_backup_mode", kind="errors")
-        print(
-            "Không tìm thấy google-chrome-stable hoặc chromium trên hệ thống.",
-            file=sys.stderr,
+        return (
+            1,
+            "Không tìm thấy google-chrome-stable hoặc chromium trên hệ thống.\n"
+            f"Bạn có thể dùng chế độ web tích hợp: {PRG_NAME} --web",
         )
-        return 1
 
-    record_feature_event("chrome_backup_mode")
     _, data_dir, _ = ensure_app_dirs()
     profile_dir = data_dir / "chrome-profile"
     profile_dir.mkdir(parents=True, exist_ok=True)
@@ -284,17 +596,42 @@ def _launch_chrome_mode(detach: bool = False) -> int:
         f"--user-data-dir={profile_dir}",
         f"--app={ZALO_URL}",
         f"--class={PRG_NAME}",
-        "--enable-features=UseOzonePlatform",
-        "--ozone-platform=wayland",
-        "--enable-wayland-ime",
+        *_build_chrome_platform_flags(),
         "--no-first-run",
         "--no-default-browser-check",
     ]
     if detach:
-        _spawn_detached(cmd)
-        return 0
-    os.execvp(chrome_bin, cmd)
-    return 0
+        try:
+            _spawn_detached(cmd, verify_startup_sec=verify_startup_sec)
+        except (LaunchError, OSError) as exc:
+            record_feature_event("chrome_backup_mode", kind="errors")
+            return (
+                1,
+                f"Không thể mở trình duyệt dự phòng ({chrome_bin}): {exc}\n"
+                f"Bạn có thể dùng chế độ web tích hợp: {PRG_NAME} --web",
+            )
+        record_feature_event("chrome_backup_mode")
+        return (0, "")
+
+    record_feature_event("chrome_backup_mode")
+    try:
+        os.execvp(chrome_bin, cmd)
+    except OSError as exc:
+        record_feature_event("chrome_backup_mode", kind="errors")
+        return (
+            1,
+            f"Không thể thực thi {chrome_bin}: {exc}\n"
+            f"Bạn có thể dùng chế độ web tích hợp: {PRG_NAME} --web",
+        )
+    return (0, "")
+
+
+def _launch_chrome_mode(detach: bool = False) -> int:
+    """Launch an isolated minimalist Google Chrome --app window for chat.zalo.me."""
+    rc, err_msg = _launch_chrome_checked(detach=detach)
+    if rc != 0 and err_msg:
+        print(err_msg, file=sys.stderr)
+    return rc
 
 
 def _quit_running_instance() -> int:
@@ -552,6 +889,10 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self._unread_count = 0
             self._active_notifications: set[object] = set()
             self._notifications_by_key: dict[str, object] = {}
+            self._web_crash_backoff = _WebCrashBackoff()
+            self._web_reload_source_id: int | None = None
+            self._web_process_crashed = False
+            self._desktop_launch_in_progress = False
 
             self.settings_store: SettingsStore
             self.attention: AttentionEngine
@@ -562,6 +903,8 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self.dark_btn: Gtk.ToggleButton
             self.mode_btn: Gtk.MenuButton
             self.webview: WebKit2.WebView
+            self._error_bar: Gtk.InfoBar
+            self._error_bar_label: Gtk.Label
             self.indicator: AyatanaAppIndicator3.Indicator | None = None
             self._tray_menu: Gtk.Menu | None = None
             self._focus_menu_item: Gtk.CheckMenuItem | None = None
@@ -682,7 +1025,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 "view-refresh-symbolic", Gtk.IconSize.BUTTON
             )
             reload_btn.set_tooltip_text("Tải lại Ualo (Ctrl+R)")
-            reload_btn.connect("clicked", lambda *_: self.webview.reload())
+            reload_btn.connect("clicked", lambda *_: self._manual_reload_webview())
             self.header.pack_end(reload_btn)
 
             self.window.set_titlebar(self.header)
@@ -756,7 +1099,25 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                 "web-process-terminated", self._on_web_process_terminated
             )
 
-            self.window.add(self.webview)
+            self._error_bar = Gtk.InfoBar()
+            self._error_bar.set_message_type(Gtk.MessageType.ERROR)
+            self._error_bar.set_no_show_all(True)
+            self._error_bar_label = Gtk.Label()
+            self._error_bar_label.set_xalign(0.0)
+            self._error_bar_label.set_line_wrap(True)
+            self._error_bar_label.set_selectable(True)
+            self._error_bar_label.show()
+            self._error_bar.get_content_area().add(self._error_bar_label)
+            self._error_bar.add_button("Tải lại", 1)
+            self._error_bar.add_button("Mở Desktop", 2)
+            self._error_bar.add_button("Sao chép lệnh", 3)
+            self._error_bar.add_button("Đóng", Gtk.ResponseType.CLOSE)
+            self._error_bar.connect("response", self._on_error_bar_response)
+
+            content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            content_box.pack_start(self._error_bar, False, False, 0)
+            content_box.pack_start(self.webview, True, True, 0)
+            self.window.add(content_box)
 
         def _build_tray(self) -> None:
             tray_dir = self.icons["png_64"].parent
@@ -837,7 +1198,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             chrome_item = Gtk.MenuItem(
                 label="Chế độ Chrome (Web Backup)"
             )
-            chrome_item.connect("activate", lambda *_: _launch_chrome_mode(detach=True))
+            chrome_item.connect("activate", lambda *_: self._open_chrome_backup_mode())
             menu.append(chrome_item)
 
             menu.append(Gtk.SeparatorMenuItem())
@@ -1025,6 +1386,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
 
         def quit_app(self) -> None:
             self._force_quitting = True
+            self._cancel_pending_web_reload()
             self._capture_window_size()
             self.settings_store.save()
             record_feature_event("app_quit")
@@ -1137,26 +1499,124 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
                     self.indicator.set_icon_full(PRG_NAME, APP_NAME)
                     self.indicator.set_label("", "")
 
-        def _switch_to_desktop_call_mode(
-            self, extra_args: list[str] | None = None
-        ) -> None:
-            if _resolve_desktop_launch() is not None:
+        def _copy_to_clipboard(self, text: str) -> None:
+            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            clipboard.set_text(text, -1)
+            clipboard.store()
+
+        def _show_recovery_dialog(self, title: str, detail: str) -> None:
+            install_script = _resolve_install_script_path()
+            recovery_cmd = _build_recovery_command(install_script)
+            dialog = Gtk.MessageDialog(
+                transient_for=self.window,
+                flags=Gtk.DialogFlags.MODAL,
+                message_type=Gtk.MessageType.ERROR,
+                buttons=Gtk.ButtonsType.NONE,
+                text=title,
+            )
+            dialog.format_secondary_text(detail)
+            dialog.add_button("Sao chép lệnh cài lại", 1)
+            if install_script is not None:
+                dialog.add_button("Mở thư mục cài đặt", 2)
+            dialog.add_button("Đóng", Gtk.ResponseType.CLOSE)
+            msg_area = dialog.get_message_area()
+            for child in msg_area.get_children():
+                if isinstance(child, Gtk.Label):
+                    child.set_selectable(True)
+            response = dialog.run()
+            dialog.destroy()
+            if response == 1:
+                self._copy_to_clipboard(recovery_cmd)
+                self._send_notification(
+                    APP_NAME, "Đã sao chép lệnh cài lại vào bộ nhớ tạm."
+                )
+            elif response == 2 and install_script is not None:
+                try:
+                    Gio.AppInfo.launch_default_for_uri(
+                        install_script.parent.as_uri(), None
+                    )
+                except Exception as exc:
+                    print(
+                        f"Không thể mở thư mục cài đặt {install_script.parent}: {exc}",
+                        file=sys.stderr,
+                    )
+
+        def _finish_desktop_call_launch(self, rc: int, err_msg: str) -> bool:
+            self._desktop_launch_in_progress = False
+
+            def _on_success() -> None:
                 record_feature_event("zcall_outgoing")
-                _launch_desktop_mode(detach=True, extra_args=extra_args)
                 self._send_notification(
                     APP_NAME, "Đang mở Ualo (Chế độ Gọi Điện & Video)..."
                 )
-            else:
+
+            def _on_error(msg: str) -> None:
                 record_feature_event("zcall_outgoing", kind="errors")
-                dialog = Gtk.MessageDialog(
-                    transient_for=self.window,
-                    flags=Gtk.DialogFlags.MODAL,
-                    message_type=Gtk.MessageType.INFO,
-                    buttons=Gtk.ButtonsType.OK,
-                    text="Chưa cài đặt bộ gọi điện Ualo Desktop. Hãy chạy ./install.sh trong thư mục mã nguồn.",
+                summary = msg.splitlines()[0] if msg else "Không thể mở Ualo Desktop."
+                self._send_notification(
+                    "Ualo — Không thể mở chế độ gọi điện",
+                    summary,
+                    urgency="critical",
+                    on_activate=self.show_window,
                 )
-                dialog.run()
-                dialog.destroy()
+                self._show_recovery_dialog(
+                    "Không thể mở Ualo Desktop",
+                    msg or _format_recovery_message(summary),
+                )
+
+            _handle_desktop_call_launch_result(
+                rc, err_msg, on_success=_on_success, on_error=_on_error
+            )
+            return False
+
+        def _switch_to_desktop_call_mode(
+            self, extra_args: list[str] | None = None
+        ) -> None:
+            if _resolve_desktop_launch() is None:
+                record_feature_event("zcall_outgoing", kind="errors")
+                self._show_recovery_dialog(
+                    "Chưa cài đặt bộ gọi điện Ualo Desktop",
+                    _format_recovery_message(
+                        "Chưa cài đặt bộ gọi điện Ualo Desktop."
+                    ),
+                )
+                return
+            if self._desktop_launch_in_progress:
+                return
+            self._desktop_launch_in_progress = True
+
+            def _worker() -> None:
+                rc, err_msg = _launch_desktop_checked(
+                    detach=True, extra_args=extra_args
+                )
+                GLib.idle_add(self._finish_desktop_call_launch, rc, err_msg)
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        def _open_chrome_backup_mode(self) -> None:
+            def _worker() -> None:
+                rc, err_msg = _launch_chrome_checked(detach=True)
+                if rc != 0:
+                    def _report() -> bool:
+                        summary = (
+                            err_msg.splitlines()[0]
+                            if err_msg
+                            else "Không thể mở trình duyệt dự phòng."
+                        )
+                        self._send_notification(
+                            "Ualo — Lỗi mở Chrome dự phòng",
+                            summary,
+                            urgency="critical",
+                            on_activate=self.show_window,
+                        )
+                        self._show_recovery_dialog(
+                            "Không thể mở chế độ Chrome dự phòng", err_msg
+                        )
+                        return False
+
+                    GLib.idle_add(_report)
+
+            threading.Thread(target=_worker, daemon=True).start()
 
         def _prompt_switch_to_desktop_call(self) -> None:
             if self._call_prompt_open:
@@ -1234,6 +1694,10 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             self, _wv: WebKit2.WebView, load_event: WebKit2.LoadEvent
         ) -> None:
             if load_event == WebKit2.LoadEvent.FINISHED:
+                if self._web_process_crashed:
+                    self._web_process_crashed = False
+                    self._error_bar.hide()
+                    self._restore_header_subtitle()
                 self._push_js_state(update_theme=False)
 
         def _on_decide_policy(
@@ -1350,16 +1814,95 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             download.connect("finished", _finished)
             download.connect("failed", _failed)
 
+        def _cancel_pending_web_reload(self) -> None:
+            if self._web_reload_source_id is not None:
+                GLib.source_remove(self._web_reload_source_id)
+                self._web_reload_source_id = None
+
+        def _restore_header_subtitle(self) -> None:
+            if self._unread_count > 0:
+                self.header.set_subtitle(f"{self._unread_count} tin nhắn chưa đọc")
+            else:
+                self.header.set_subtitle(None)
+
+        def _manual_reload_webview(self) -> None:
+            self._cancel_pending_web_reload()
+            self._web_crash_backoff.reset()
+            self._error_bar.hide()
+            self._restore_header_subtitle()
+            if self._web_process_crashed or not (self.webview.get_uri() or "").strip():
+                self.webview.load_uri(ZALO_URL)
+            else:
+                self.webview.reload()
+
+        def _on_error_bar_response(
+            self, _bar: Gtk.InfoBar, response_id: int
+        ) -> None:
+            if response_id == 1:
+                self._manual_reload_webview()
+            elif response_id == 2:
+                self._switch_to_desktop_call_mode()
+            elif response_id == 3:
+                self._copy_to_clipboard(_build_recovery_command())
+                self._send_notification(
+                    APP_NAME, "Đã sao chép lệnh cài lại vào bộ nhớ tạm."
+                )
+            elif response_id == Gtk.ResponseType.CLOSE:
+                self._error_bar.hide()
+
         def _on_web_process_terminated(
             self, _wv: WebKit2.WebView, reason: WebKit2.WebProcessTerminationReason
         ) -> None:
-            print(
-                f"WebKit process terminated ({reason}), reloading Zalo...",
-                file=sys.stderr,
-            )
-            GLib.timeout_add_seconds(
-                1, lambda: (self.webview.load_uri(ZALO_URL), False)[1]
-            )
+            if self._force_quitting:
+                return
+            self._cancel_pending_web_reload()
+            self._web_process_crashed = True
+            record_feature_event("web_lite_mode", kind="errors")
+            decision = self._web_crash_backoff.record_crash()
+            if decision.should_retry:
+                print(
+                    f"WebKit process terminated ({reason}), retrying "
+                    f"{decision.attempt}/{decision.max_retries} in {decision.delay_seconds}s...",
+                    file=sys.stderr,
+                )
+                self.header.set_subtitle(
+                    f"Đang khôi phục WebKit ({decision.attempt}/{decision.max_retries})..."
+                )
+                self._send_notification(
+                    "Ualo — Đang khôi phục giao diện Web",
+                    f"Tiến trình WebKit bị dừng ({reason}). Thử tải lại lần "
+                    f"{decision.attempt}/{decision.max_retries} sau {decision.delay_seconds} giây.",
+                    urgency="normal",
+                    replace_key="web-process-crash",
+                    on_activate=self.show_window,
+                )
+
+                def _do_reload() -> bool:
+                    self._web_reload_source_id = None
+                    if not self._force_quitting:
+                        self.webview.load_uri(ZALO_URL)
+                    return False
+
+                self._web_reload_source_id = GLib.timeout_add_seconds(
+                    decision.delay_seconds, _do_reload
+                )
+            else:
+                detail = _format_recovery_message(
+                    f"Tiến trình WebKit dừng liên tiếp ({reason}) nên đã ngừng tự tải lại "
+                    f"sau {decision.max_retries} lần thử."
+                )
+                print(detail, file=sys.stderr)
+                self.header.set_subtitle("WebKit đã dừng tự tải lại")
+                self._error_bar_label.set_text(detail)
+                self._error_bar.show()
+                self._send_notification(
+                    "Ualo — WebKit gặp lỗi liên tiếp",
+                    f"Đã dừng tự tải lại sau {decision.max_retries} lần thử. "
+                    "Mở Ualo để thử lại hoặc chuyển sang bản Desktop.",
+                    urgency="critical",
+                    replace_key="web-process-crash",
+                    on_activate=self.show_window,
+                )
 
         def _adjust_zoom(self, delta: float | None = None) -> None:
             if delta is None:
@@ -1416,7 +1959,7 @@ def _build_and_run_app(start_minimized: bool = False) -> int:
             if (ctrl and not shift and not alt and key == Gdk.KEY_r) or (
                 not ctrl and not shift and not alt and event.keyval == Gdk.KEY_F5
             ):
-                self.webview.reload()
+                self._manual_reload_webview()
                 return True
 
             if ctrl and not alt and event.keyval in (

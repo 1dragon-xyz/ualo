@@ -18,12 +18,23 @@ from unittest import mock
 
 from uzalo import __version__
 from uzalo.app import (
+    LaunchError,
+    _WebCrashBackoff,
     _apply_mode_cli,
     _apply_snooze_cli,
+    _build_chrome_platform_flags,
+    _build_recovery_command,
     _decide_web_navigation_action,
+    _detect_display_server,
+    _format_recovery_message,
+    _handle_desktop_call_launch_result,
+    _launch_chrome_checked,
+    _launch_chrome_mode,
+    _launch_desktop_checked,
     _launch_desktop_mode,
     _quit_running_instance,
     _resolve_desktop_launch,
+    _resolve_install_script_path,
     _spawn_detached,
     main as app_main,
 )
@@ -3539,6 +3550,578 @@ vm.runInNewContext({json.dumps(patched_win)}, winCtx);
             doc_text = (repo_root / doc_name).read_text(encoding="utf-8")
             self.assertIn(pinned_filename, doc_text, msg=f"{doc_name} missing {pinned_filename}")
             self.assertIn(ZALO_DESKTOP_SHA256, doc_text, msg=f"{doc_name} missing SHA-256")
+
+    def test_install_sh_preflight_arch_and_prerequisites(self) -> None:
+        install_sh = Path(__file__).resolve().parent.parent / "install.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_home = tmp_path / "home"
+            fake_home.mkdir()
+            env_base = {
+                "HOME": str(fake_home),
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            }
+
+            # Sourcing install.sh loads helpers without executing the installer
+            src_res = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", f'source "{install_sh}"'],
+                capture_output=True,
+                text=True,
+                env=env_base,
+                check=False,
+            )
+            self.assertEqual(src_res.returncode, 0, msg=src_res.stderr)
+            self.assertFalse((fake_home / ".local" / "share" / "ualo").exists())
+
+            def _make_uname(os_out: str, arch_out: str) -> Path:
+                bin_dir = tmp_path / f"bin-{os_out}-{arch_out}"
+                bin_dir.mkdir(exist_ok=True)
+                uname_path = bin_dir / "uname"
+                uname_path.write_text(
+                    "#!/usr/bin/env bash\n"
+                    'if [[ "${1:-}" == "-s" ]]; then\n'
+                    f'  echo "{os_out}"\n'
+                    'elif [[ "${1:-}" == "-m" ]]; then\n'
+                    f'  echo "{arch_out}"\n'
+                    "else\n"
+                    f'  echo "{os_out}"\n'
+                    "fi\n",
+                    encoding="utf-8",
+                )
+                uname_path.chmod(0o755)
+                return bin_dir
+
+            # Non-Linux rejected
+            darwin_bin = _make_uname("Darwin", "x86_64")
+            r_os = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", f'source "{install_sh}" && preflight_check'],
+                capture_output=True,
+                text=True,
+                env={"HOME": str(fake_home), "PATH": f"{darwin_bin}:{env_base['PATH']}"},
+                check=False,
+            )
+            self.assertNotEqual(r_os.returncode, 0)
+            self.assertIn("Darwin", r_os.stderr)
+            self.assertIn("Linux", r_os.stderr)
+
+            # Non-x86_64 rejected
+            arm_bin = _make_uname("Linux", "aarch64")
+            r_arch = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", f'source "{install_sh}" && preflight_check'],
+                capture_output=True,
+                text=True,
+                env={"HOME": str(fake_home), "PATH": f"{arm_bin}:{env_base['PATH']}"},
+                check=False,
+            )
+            self.assertNotEqual(r_arch.returncode, 0)
+            self.assertIn("x86_64", r_arch.stderr)
+            self.assertIn("aarch64", r_arch.stderr)
+
+            # Missing required tool (curl) rejected explicitly
+            no_curl_bin = tmp_path / "bin-no-curl"
+            no_curl_bin.mkdir()
+            uname_ok = _make_uname("Linux", "x86_64") / "uname"
+            os.symlink(uname_ok, no_curl_bin / "uname")
+            for tool in ("bash", "sha256sum", "python3", "sed", "find", "readlink", "dirname"):
+                resolved = shutil.which(tool)
+                if resolved:
+                    os.symlink(resolved, no_curl_bin / tool)
+            r_curl = subprocess.run(
+                [
+                    str(shutil.which("bash") or "/bin/bash"),
+                    "-euo",
+                    "pipefail",
+                    "-c",
+                    f'source "{install_sh}" && preflight_check',
+                ],
+                capture_output=True,
+                text=True,
+                env={"HOME": str(fake_home), "PATH": str(no_curl_bin)},
+                check=False,
+            )
+            self.assertNotEqual(r_curl.returncode, 0)
+            self.assertIn("curl", r_curl.stderr)
+
+            # Healthy Linux x86_64 passes
+            ok_bin = _make_uname("Linux", "x86_64")
+            r_ok = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", f'source "{install_sh}" && preflight_check'],
+                capture_output=True,
+                text=True,
+                env={"HOME": str(fake_home), "PATH": f"{ok_bin}:{env_base['PATH']}"},
+                check=False,
+            )
+            self.assertEqual(r_ok.returncode, 0, msg=r_ok.stderr)
+
+    def test_install_sh_legacy_migration_merges_when_target_exists(self) -> None:
+        install_sh = Path(__file__).resolve().parent.parent / "install.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            env = {
+                "HOME": str(tmp_path),
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            }
+
+            # Case A: target absent -> clean move
+            src_a = tmp_path / "src_a"
+            dst_a = tmp_path / "dst_a"
+            src_a.mkdir()
+            (src_a / "a.txt").write_text("alpha", encoding="utf-8")
+            r_a = subprocess.run(
+                [
+                    "bash",
+                    "-euo",
+                    "pipefail",
+                    "-c",
+                    f'source "{install_sh}" && migrate_legacy_dir "{src_a}" "{dst_a}"',
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(r_a.returncode, 0, msg=r_a.stderr)
+            self.assertFalse(src_a.exists())
+            self.assertEqual((dst_a / "a.txt").read_text(encoding="utf-8"), "alpha")
+
+            # Case B: target exists & empty -> merges nested + dotfiles and removes legacy dir
+            src_b = tmp_path / "src_b"
+            dst_b = tmp_path / "dst_b"
+            (src_b / "nested").mkdir(parents=True)
+            dst_b.mkdir()
+            (src_b / ".dotfile").write_text("dot", encoding="utf-8")
+            (src_b / "nested" / "keep.txt").write_text("deep", encoding="utf-8")
+            r_b = subprocess.run(
+                [
+                    "bash",
+                    "-euo",
+                    "pipefail",
+                    "-c",
+                    f'source "{install_sh}" && migrate_legacy_dir "{src_b}" "{dst_b}"',
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(r_b.returncode, 0, msg=r_b.stderr)
+            self.assertFalse(src_b.exists())
+            self.assertEqual((dst_b / ".dotfile").read_text(encoding="utf-8"), "dot")
+            self.assertEqual(
+                (dst_b / "nested" / "keep.txt").read_text(encoding="utf-8"), "deep"
+            )
+
+            # Case C: target populated with conflict + non-conflict -> merges non-conflicts & warns
+            src_c = tmp_path / "src_c"
+            dst_c = tmp_path / "dst_c"
+            (src_c / "nested").mkdir(parents=True)
+            (dst_c / "nested").mkdir(parents=True)
+            (src_c / "settings.json").write_text('{"v":"old"}', encoding="utf-8")
+            (dst_c / "settings.json").write_text('{"v":"new"}', encoding="utf-8")
+            (src_c / "extra.txt").write_text("extra", encoding="utf-8")
+            (src_c / ".hidden").write_text("hidden", encoding="utf-8")
+            (src_c / "nested" / "only_old.txt").write_text("from-old", encoding="utf-8")
+            r_c = subprocess.run(
+                [
+                    "bash",
+                    "-euo",
+                    "pipefail",
+                    "-c",
+                    f'source "{install_sh}" && migrate_legacy_dir "{src_c}" "{dst_c}"',
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(r_c.returncode, 0, msg=r_c.stderr)
+            self.assertEqual((dst_c / "extra.txt").read_text(encoding="utf-8"), "extra")
+            self.assertEqual((dst_c / ".hidden").read_text(encoding="utf-8"), "hidden")
+            self.assertEqual(
+                (dst_c / "nested" / "only_old.txt").read_text(encoding="utf-8"),
+                "from-old",
+            )
+            self.assertEqual(
+                (dst_c / "settings.json").read_text(encoding="utf-8"), '{"v":"new"}'
+            )
+            self.assertEqual(
+                (src_c / "settings.json").read_text(encoding="utf-8"), '{"v":"old"}'
+            )
+            self.assertIn("giữ nguyên", r_c.stderr)
+            self.assertIn("trùng tên", r_c.stderr)
+
+    def test_install_sh_preserves_legacy_launchers_on_mid_install_failure(self) -> None:
+        install_sh = Path(__file__).resolve().parent.parent / "install.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_home = tmp_path / "home"
+            fake_bin = tmp_path / "fake-bin"
+            fake_bin.mkdir()
+
+            legacy_bin = fake_home / ".local" / "bin" / "uzalo"
+            legacy_desktop = fake_home / ".local" / "share" / "applications" / "uzalo.desktop"
+            legacy_icon = (
+                fake_home
+                / ".local"
+                / "share"
+                / "icons"
+                / "hicolor"
+                / "scalable"
+                / "apps"
+                / "uzalo.svg"
+            )
+            autostart = fake_home / ".config" / "autostart" / "zalo.desktop"
+            for p in (legacy_bin, legacy_desktop, legacy_icon, autostart):
+                p.parent.mkdir(parents=True, exist_ok=True)
+            legacy_bin.write_text("#!/bin/sh\necho old\n", encoding="utf-8")
+            legacy_bin.chmod(0o755)
+            legacy_desktop.write_text("[Desktop Entry]\nName=OldUZalo\n", encoding="utf-8")
+            legacy_icon.write_text("<svg/>", encoding="utf-8")
+            orig_autostart = (
+                f"[Desktop Entry]\nExec={fake_home}/.local/share/uzalo/desktop/appdir/zalo --hidden\n"
+            )
+            autostart.write_text(orig_autostart, encoding="utf-8")
+
+            # Deterministic Linux x86_64 uname stub and failing curl stub
+            uname_stub = fake_bin / "uname"
+            uname_stub.write_text(
+                "#!/usr/bin/env bash\n"
+                'if [[ "${1:-}" == "-m" ]]; then echo x86_64; else echo Linux; fi\n',
+                encoding="utf-8",
+            )
+            uname_stub.chmod(0o755)
+
+            curl_stub = fake_bin / "curl"
+            curl_stub.write_text(
+                "#!/usr/bin/env bash\n"
+                'out=""\n'
+                'while [[ $# -gt 0 ]]; do\n'
+                '  if [[ "$1" == "-o" ]]; then out="$2"; shift 2; else shift; fi\n'
+                "done\n"
+                '[[ -n "$out" ]] && printf partial > "$out"\n'
+                "exit 22\n",
+                encoding="utf-8",
+            )
+            curl_stub.chmod(0o755)
+
+            res = subprocess.run(
+                ["bash", str(install_sh)],
+                capture_output=True,
+                text=True,
+                env={
+                    "HOME": str(fake_home),
+                    "PATH": f"{fake_bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                },
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertTrue(legacy_bin.is_file())
+            self.assertTrue(legacy_desktop.is_file())
+            self.assertTrue(legacy_icon.is_file())
+            self.assertEqual(autostart.read_text(encoding="utf-8"), orig_autostart)
+            self.assertFalse(
+                (fake_home / ".local" / "share" / "ualo" / "desktop" / "Zalo.AppImage.part").exists()
+            )
+            desktop_tmps = list(
+                (fake_home / ".local" / "share" / "applications").glob(".ualo.desktop.*")
+            )
+            self.assertEqual(desktop_tmps, [])
+
+    def test_display_server_detection_and_chrome_platform_flags(self) -> None:
+        cases = [
+            (
+                {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"},
+                "wayland",
+                ["--ozone-platform=wayland", "--enable-wayland-ime"],
+            ),
+            (
+                {"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"},
+                "x11",
+                ["--ozone-platform=x11"],
+            ),
+            (
+                {"XDG_SESSION_TYPE": "wayland"},
+                "wayland",
+                ["--ozone-platform=wayland", "--enable-wayland-ime"],
+            ),
+            (
+                {"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"},
+                "x11",
+                ["--ozone-platform=x11"],
+            ),
+            (
+                {"WAYLAND_DISPLAY": "wayland-1"},
+                "wayland",
+                ["--ozone-platform=wayland", "--enable-wayland-ime"],
+            ),
+            (
+                {"DISPLAY": ":1"},
+                "x11",
+                ["--ozone-platform=x11"],
+            ),
+            (
+                {},
+                "unknown",
+                ["--ozone-platform-hint=auto"],
+            ),
+        ]
+        for env, expected_server, expected_flags in cases:
+            with self.subTest(env=env):
+                self.assertEqual(_detect_display_server(env), expected_server)
+                self.assertEqual(_build_chrome_platform_flags(env), expected_flags)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            with (
+                mock.patch("uzalo.app.shutil.which", return_value="/usr/bin/google-chrome"),
+                mock.patch(
+                    "uzalo.app.ensure_app_dirs",
+                    return_value=(Path(tmp) / "cfg", data_dir, Path(tmp) / "cache"),
+                ),
+                mock.patch("uzalo.app._spawn_detached") as spawn_mock,
+                mock.patch("uzalo.app.record_feature_event"),
+            ):
+                with mock.patch.dict(
+                    os.environ,
+                    {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"},
+                    clear=True,
+                ):
+                    self.assertEqual(_launch_chrome_mode(detach=True), 0)
+                wl_cmd = spawn_mock.call_args.args[0]
+                self.assertIn("--ozone-platform=wayland", wl_cmd)
+                self.assertIn("--enable-wayland-ime", wl_cmd)
+                self.assertNotIn("--ozone-platform=x11", wl_cmd)
+
+                with mock.patch.dict(
+                    os.environ,
+                    {"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"},
+                    clear=True,
+                ):
+                    self.assertEqual(_launch_chrome_mode(detach=True), 0)
+                x11_cmd = spawn_mock.call_args.args[0]
+                self.assertIn("--ozone-platform=x11", x11_cmd)
+                self.assertNotIn("--ozone-platform=wayland", x11_cmd)
+                self.assertNotIn("--enable-wayland-ime", x11_cmd)
+
+    def test_web_crash_backoff_caps_exponential_retries_and_resets(self) -> None:
+        backoff = _WebCrashBackoff(
+            max_retries=3, base_delay_sec=2, max_delay_sec=16, stable_reset_sec=60.0
+        )
+        d1 = backoff.record_crash(now=10.0)
+        d2 = backoff.record_crash(now=12.0)
+        d3 = backoff.record_crash(now=14.0)
+        d4 = backoff.record_crash(now=16.0)
+        self.assertEqual((d1.should_retry, d1.delay_seconds, d1.attempt), (True, 2, 1))
+        self.assertEqual((d2.should_retry, d2.delay_seconds, d2.attempt), (True, 4, 2))
+        self.assertEqual((d3.should_retry, d3.delay_seconds, d3.attempt), (True, 8, 3))
+        self.assertEqual((d4.should_retry, d4.delay_seconds, d4.attempt), (False, 0, 4))
+
+        # Auto-reset after stable window
+        d5 = backoff.record_crash(now=80.0)
+        self.assertEqual((d5.should_retry, d5.delay_seconds, d5.attempt), (True, 2, 1))
+
+        # Manual reset clears count immediately
+        backoff.record_crash(now=81.0)
+        backoff.reset()
+        d_reset = backoff.record_crash(now=82.0)
+        self.assertEqual(
+            (d_reset.should_retry, d_reset.delay_seconds, d_reset.attempt), (True, 2, 1)
+        )
+
+        # Ceiling respected
+        capped = _WebCrashBackoff(max_retries=5, base_delay_sec=4, max_delay_sec=10)
+        delays = [capped.record_crash(now=float(i)).delay_seconds for i in range(6)]
+        self.assertEqual(delays, [4, 8, 10, 10, 10, 0])
+
+    def test_launch_exec_errors_immediate_crash_detection_and_recovery_hints(self) -> None:
+        # 1. _spawn_detached without systemd-run: missing bin, fast crash, clean exit 0, running child
+        with mock.patch("uzalo.app.shutil.which", return_value=None):
+            with self.assertRaises(LaunchError):
+                _spawn_detached(
+                    ["/nonexistent/ualo-missing-binary"], verify_startup_sec=0.2
+                )
+            with self.assertRaises(LaunchError):
+                _spawn_detached(
+                    [sys.executable, "-c", "import sys; sys.exit(2)"],
+                    verify_startup_sec=0.5,
+                )
+            # Clean exit 0 (single-instance handoff) must NOT be treated as a crash
+            _spawn_detached(
+                [sys.executable, "-c", "import sys; sys.exit(0)"],
+                verify_startup_sec=0.5,
+            )
+            # Running child passes startup check (wait in finally to avoid ResourceWarning)
+            spawned_children: list[subprocess.Popen[bytes]] = []
+            real_popen = subprocess.Popen
+
+            def _tracking_popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+                proc = real_popen(*args, **kwargs)  # type: ignore[arg-type]
+                spawned_children.append(proc)
+                return proc
+
+            try:
+                with mock.patch("uzalo.app.subprocess.Popen", side_effect=_tracking_popen):
+                    _spawn_detached(
+                        [sys.executable, "-c", "import time; time.sleep(0.3)"],
+                        verify_startup_sec=0.1,
+                    )
+            finally:
+                for child in spawned_children:
+                    child.wait(timeout=2)
+
+        # 2. _spawn_detached with systemd-run + systemctl detects failed transient unit
+        def _which_systemd(name: str) -> str | None:
+            if name == "systemd-run":
+                return "/usr/bin/systemd-run"
+            if name == "systemctl":
+                return "/usr/bin/systemctl"
+            return None
+
+        calls: list[list[str]] = []
+
+        def _fake_systemd_fail(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(list(cmd))
+            if cmd[0] == "/usr/bin/systemd-run":
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            if cmd[0] == "/usr/bin/systemctl" and "show" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout="ActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=127\n",
+                    stderr="",
+                )
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            mock.patch("uzalo.app.shutil.which", side_effect=_which_systemd),
+            mock.patch("uzalo.app.subprocess.run", side_effect=_fake_systemd_fail),
+            mock.patch("uzalo.app.subprocess.Popen") as popen_mock,
+        ):
+            with self.assertRaises(LaunchError):
+                _spawn_detached(["/tmp/broken-app"], verify_startup_sec=0.2)
+            popen_mock.assert_not_called()
+            self.assertTrue(
+                any(c[0] == "/usr/bin/systemctl" and "reset-failed" in c for c in calls)
+            )
+
+        # When systemd-run exists without systemctl, verify_startup_sec > 0 falls through to Popen
+        with (
+            mock.patch(
+                "uzalo.app.shutil.which",
+                side_effect=lambda name: "/usr/bin/systemd-run" if name == "systemd-run" else None,
+            ),
+            mock.patch("uzalo.app.subprocess.run") as run_mock,
+        ):
+            with self.assertRaises(LaunchError):
+                _spawn_detached(
+                    [sys.executable, "-c", "import sys; sys.exit(3)"],
+                    verify_startup_sec=0.5,
+                )
+            run_mock.assert_not_called()
+
+        # 3. _launch_desktop_mode / _launch_chrome_mode catch exec OSError cleanly
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            with (
+                mock.patch(
+                    "uzalo.app._resolve_desktop_launch",
+                    return_value=(Path("/tmp/bad-apprun"), {}),
+                ),
+                mock.patch("uzalo.app.os.execvpe", side_effect=OSError("Exec format error")),
+                mock.patch("uzalo.app.record_feature_event") as rec_desk,
+            ):
+                self.assertEqual(_launch_desktop_mode(detach=False), 1)
+                self.assertIn(
+                    mock.call("desktop_launch", kind="errors"), rec_desk.call_args_list
+                )
+
+            with (
+                mock.patch("uzalo.app.shutil.which", return_value="/usr/bin/bad-chrome"),
+                mock.patch(
+                    "uzalo.app.ensure_app_dirs",
+                    return_value=(Path(tmp) / "cfg", data_dir, Path(tmp) / "cache"),
+                ),
+                mock.patch("uzalo.app.os.execvp", side_effect=OSError("Permission denied")),
+                mock.patch("uzalo.app.record_feature_event") as rec_chrome,
+            ):
+                self.assertEqual(_launch_chrome_mode(detach=False), 1)
+                self.assertIn(
+                    mock.call("chrome_backup_mode", kind="errors"),
+                    rec_chrome.call_args_list,
+                )
+
+            with (
+                mock.patch(
+                    "uzalo.app._resolve_desktop_launch",
+                    return_value=(Path("/tmp/bad-apprun"), {}),
+                ),
+                mock.patch("uzalo.app._spawn_detached", side_effect=LaunchError("boom")),
+                mock.patch("uzalo.app.record_feature_event") as rec_det,
+            ):
+                rc, err_msg = _launch_desktop_checked(detach=True)
+                self.assertEqual(rc, 1)
+                self.assertIn("ualo --self-test", err_msg)
+                self.assertNotIn("trong thư mục mã nguồn", err_msg)
+                rec_det.assert_called_once_with("desktop_launch", kind="errors")
+
+            with (
+                mock.patch("uzalo.app.shutil.which", return_value="/usr/bin/bad-chrome"),
+                mock.patch(
+                    "uzalo.app.ensure_app_dirs",
+                    return_value=(Path(tmp) / "cfg", data_dir, Path(tmp) / "cache"),
+                ),
+                mock.patch("uzalo.app._spawn_detached", side_effect=LaunchError("crash")),
+                mock.patch("uzalo.app.record_feature_event") as rec_cdet,
+            ):
+                crc, cerr_msg = _launch_chrome_checked(detach=True)
+                self.assertEqual(crc, 1)
+                self.assertIn("ualo --web", cerr_msg)
+                rec_cdet.assert_called_once_with("chrome_backup_mode", kind="errors")
+
+        # 4. Call-mode notification only fires on rc == 0
+        events: list[tuple[str, str]] = []
+        _handle_desktop_call_launch_result(
+            0,
+            "",
+            on_success=lambda: events.append(("ok", "")),
+            on_error=lambda m: events.append(("err", m)),
+        )
+        _handle_desktop_call_launch_result(
+            1,
+            "crashed",
+            on_success=lambda: events.append(("ok", "")),
+            on_error=lambda m: events.append(("err", m)),
+        )
+        self.assertEqual(events, [("ok", ""), ("err", "crashed")])
+
+        # 5. Recovery helpers produce concrete runnable commands and never vague relative hint
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_repo = Path(tmp) / "my ualo"
+            fake_app = fake_repo / "uzalo" / "app.py"
+            fake_script = fake_repo / "install.sh"
+            fake_app.parent.mkdir(parents=True)
+            fake_app.write_text("", encoding="utf-8")
+            fake_script.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            resolved_script = _resolve_install_script_path(fake_app)
+            self.assertEqual(resolved_script, fake_script.resolve())
+            cmd_present = _build_recovery_command(resolved_script)
+            self.assertTrue(cmd_present.startswith("bash "))
+            self.assertIn("install.sh", cmd_present)
+            msg_present = _format_recovery_message("Thiếu file.", resolved_script)
+            self.assertIn(cmd_present, msg_present)
+            self.assertIn("ualo --self-test", msg_present)
+            self.assertNotIn("trong thư mục mã nguồn", msg_present)
+
+            missing_script = Path(tmp) / "absent" / "install.sh"
+            cmd_missing = _build_recovery_command(missing_script)
+            self.assertIn("git clone https://github.com/1dragon-xyz/ualo.git", cmd_missing)
+            msg_missing = _format_recovery_message("Thiếu file.", missing_script)
+            self.assertIn("ualo --self-test", msg_missing)
+            self.assertNotIn("trong thư mục mã nguồn", msg_missing)
 
 
 if __name__ == "__main__":

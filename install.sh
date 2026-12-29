@@ -15,16 +15,130 @@ DESKTOP_DIR="$DATA_DIR/desktop"
 APPIMAGE_URL="https://github.com/VN-Linux-Family/zalo-for-linux/releases/download/26.12.10/Zalo-26.12.10%2BZaDark-26.3-f8717dd-x86_64.AppImage"
 EXPECTED_SHA256="fe0197dc6686411abf6ff6d92c661e1a866048f10c11f56f4190d860056a276d"
 
+preflight_check() {
+  local os_name
+  os_name="$(uname -s)"
+  if [[ "$os_name" != "Linux" ]]; then
+    echo "Lỗi: Ualo hiện chỉ hỗ trợ Linux (hệ điều hành hiện tại: $os_name)." >&2
+    return 1
+  fi
+
+  local arch
+  arch="$(uname -m)"
+  if [[ "$arch" != "x86_64" ]]; then
+    echo "Lỗi: Bộ gọi điện Ualo Desktop (AppImage) chỉ hỗ trợ kiến trúc x86_64 (máy hiện tại: $arch)." >&2
+    echo "Hãy chạy trên Ubuntu x86_64 hoặc dùng chế độ chat web nhẹ: ualo --web" >&2
+    return 1
+  fi
+
+  local missing_cmds=()
+  local cmd
+  for cmd in curl sha256sum python3 sed find readlink; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      missing_cmds+=("$cmd")
+    fi
+  done
+  if ((${#missing_cmds[@]} > 0)); then
+    echo "Lỗi: Thiếu công cụ bắt buộc để cài đặt Ualo: ${missing_cmds[*]}" >&2
+    echo "Hãy cài đặt trên Ubuntu: sudo apt update && sudo apt install -y curl coreutils python3 sed findutils" >&2
+    return 1
+  fi
+
+  if ! python3 -c '
+import gi
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, Gio, GLib
+stream = Gio.MemoryInputStream.new_from_bytes(
+    GLib.Bytes.new(b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"/>")
+)
+GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, 8, 8, True, None)
+' >/dev/null 2>&1; then
+    echo "Lỗi: Thiếu thư viện Python GTK/GdkPixbuf SVG để tạo biểu tượng Ualo." >&2
+    echo "Hãy cài đặt trên Ubuntu: sudo apt update && sudo apt install -y python3-gi gir1.2-gdkpixbuf-2.0 librsvg2-common" >&2
+    return 1
+  fi
+}
+
+_merge_legacy_tree() {
+  local src_dir="$1"
+  local dst_dir="$2"
+  local src_entry base dst_entry
+  while IFS= read -r -d '' src_entry; do
+    base="$(basename -- "$src_entry")"
+    dst_entry="$dst_dir/$base"
+    if [[ ! -e "$dst_entry" && ! -L "$dst_entry" ]]; then
+      mv -- "$src_entry" "$dst_entry"
+      MIGRATED_COUNT=$((MIGRATED_COUNT + 1))
+    elif [[ -d "$src_entry" && ! -L "$src_entry" && -d "$dst_entry" && ! -L "$dst_entry" ]]; then
+      _merge_legacy_tree "$src_entry" "$dst_entry"
+      rmdir -- "$src_entry" 2>/dev/null || true
+    else
+      CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
+    fi
+  done < <(find "$src_dir" -mindepth 1 -maxdepth 1 -print0)
+}
+
 # Non-destructive migration from legacy uzalo / zalo-lite paths without touching running descriptors
 migrate_legacy_dir() {
   local legacy_dir="$1"
   local target_dir="$2"
-  if [[ -d "$legacy_dir" && ! -e "$target_dir" ]]; then
+  if [[ ! -d "$legacy_dir" || -L "$legacy_dir" ]]; then
+    return 0
+  fi
+  if [[ ! -e "$target_dir" && ! -L "$target_dir" ]]; then
     mkdir -p "$(dirname "$target_dir")"
-    mv "$legacy_dir" "$target_dir"
+    mv -- "$legacy_dir" "$target_dir"
     echo "Đã chuyển dữ liệu $legacy_dir -> $target_dir"
+    return 0
+  fi
+  if [[ ! -d "$target_dir" || -L "$target_dir" ]]; then
+    echo "Cảnh báo: Không thể gộp $legacy_dir vì $target_dir không phải thư mục hợp lệ." >&2
+    return 0
+  fi
+
+  MIGRATED_COUNT=0
+  CONFLICT_COUNT=0
+  _merge_legacy_tree "$legacy_dir" "$target_dir"
+  rmdir -- "$legacy_dir" 2>/dev/null || true
+
+  if ((MIGRATED_COUNT > 0 && CONFLICT_COUNT == 0)); then
+    echo "Đã gộp $MIGRATED_COUNT mục dữ liệu từ $legacy_dir -> $target_dir"
+  elif ((MIGRATED_COUNT > 0 && CONFLICT_COUNT > 0)); then
+    echo "Cảnh báo: Đã gộp $MIGRATED_COUNT mục từ $legacy_dir -> $target_dir; giữ nguyên $CONFLICT_COUNT mục trùng tên tại $legacy_dir (không ghi đè dữ liệu hiện có)." >&2
+  elif ((MIGRATED_COUNT == 0 && CONFLICT_COUNT > 0)); then
+    echo "Cảnh báo: $target_dir đã tồn tại nên giữ nguyên $CONFLICT_COUNT mục trùng tên tại $legacy_dir (không ghi đè). Hãy kiểm tra hoặc xóa thủ công nếu không còn cần." >&2
   fi
 }
+
+cleanup_legacy_artifacts() {
+  rm -f "$TRAY_ICON_DIR"/zalo-lite* "$TRAY_ICON_DIR"/uzalo* \
+    "$BIN_DIR/zalo-lite" "$BIN_DIR/uzalo" \
+    "$APPS_DIR/zalo-lite.desktop" "$APPS_DIR/uzalo.desktop" \
+    "$ICON_SCALABLE_DIR/zalo-lite.svg" "$ICON_SCALABLE_DIR/uzalo.svg" \
+    "$ICON_128_DIR/zalo-lite.png" "$ICON_128_DIR/uzalo.png"
+}
+
+if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
+
+STAGE_DIR=""
+DESKTOP_TMP=""
+APPIMAGE_PART=""
+_cleanup_install_tmp() {
+  if [[ -n "$STAGE_DIR" && -d "$STAGE_DIR" ]]; then
+    rm -rf -- "$STAGE_DIR"
+  fi
+  if [[ -n "$DESKTOP_TMP" && -e "$DESKTOP_TMP" ]]; then
+    rm -f -- "$DESKTOP_TMP"
+  fi
+  if [[ -n "$APPIMAGE_PART" && -e "$APPIMAGE_PART" ]]; then
+    rm -f -- "$APPIMAGE_PART"
+  fi
+}
+trap _cleanup_install_tmp EXIT
+
+preflight_check
 
 migrate_legacy_dir "$HOME/.config/uzalo" "$CONFIG_DIR"
 migrate_legacy_dir "$HOME/.local/share/uzalo" "$DATA_DIR"
@@ -33,26 +147,9 @@ migrate_legacy_dir "$HOME/.config/zalo-lite" "$CONFIG_DIR"
 migrate_legacy_dir "$HOME/.local/share/zalo-lite" "$DATA_DIR"
 migrate_legacy_dir "$HOME/.cache/zalo-lite" "$CACHE_DIR"
 
-# Rewrite legacy or direct appdir autostart Exec lines to launch via the ualo wrapper
-AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"
-if [[ -f "$AUTOSTART_FILE" ]]; then
-  sed -i -E \
-    -e "s#$HOME/\.local/share/(uzalo|zalo-lite)/#$DATA_DIR/#g" \
-    -e "s#^Exec=$DATA_DIR/desktop/appdir/(zalo|AppRun)([[:space:]]+--no-sandbox)?[[:space:]]+--hidden([[:space:]]+--no-sandbox)?[[:space:]]*\$#Exec=$BIN_DIR/ualo --minimized#" \
-    -e "s#^Exec=$DATA_DIR/desktop/appdir/(zalo|AppRun)([[:space:]]+--no-sandbox)?[[:space:]]*\$#Exec=$BIN_DIR/ualo#" \
-    "$AUTOSTART_FILE"
-fi
-
 mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICON_SCALABLE_DIR" "$ICON_128_DIR" "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
 chmod 700 "$CONFIG_DIR" "$DATA_DIR" "$CACHE_DIR" "$DESKTOP_DIR"
 chmod +x "$ROOT_DIR/bin/ualo"
-
-# Clean legacy uzalo & zalo-lite tray icons, binary, launcher, and theme icons
-rm -f "$TRAY_ICON_DIR"/zalo-lite* "$TRAY_ICON_DIR"/uzalo* \
-  "$BIN_DIR/zalo-lite" "$BIN_DIR/uzalo" \
-  "$APPS_DIR/zalo-lite.desktop" "$APPS_DIR/uzalo.desktop" \
-  "$ICON_SCALABLE_DIR/zalo-lite.svg" "$ICON_SCALABLE_DIR/uzalo.svg" \
-  "$ICON_128_DIR/zalo-lite.png" "$ICON_128_DIR/uzalo.png"
 
 # Generate optical SVG + PNG icons in private tray-icons folder
 PYTHONPATH="$ROOT_DIR" python3 -c "from uzalo.assets import ensure_all_installed_icons; ensure_all_installed_icons()"
@@ -64,10 +161,12 @@ if [[ -f "$APPIMAGE_PATH" ]] && echo "$EXPECTED_SHA256  $APPIMAGE_PATH" | sha256
   echo "Zalo.AppImage đã có sẵn và khớp SHA-256."
 else
   echo "Đang tải Zalo Desktop Linux AppImage (hỗ trợ gọi thoại/video native)..."
-  curl -fL --retry 3 -o "$APPIMAGE_PATH.part" "$APPIMAGE_URL"
-  echo "$EXPECTED_SHA256  $APPIMAGE_PATH.part" | sha256sum -c -
-  chmod 755 "$APPIMAGE_PATH.part"
-  mv -f "$APPIMAGE_PATH.part" "$APPIMAGE_PATH"
+  APPIMAGE_PART="$APPIMAGE_PATH.part"
+  curl -fL --retry 3 -o "$APPIMAGE_PART" "$APPIMAGE_URL"
+  echo "$EXPECTED_SHA256  $APPIMAGE_PART" | sha256sum -c -
+  chmod 755 "$APPIMAGE_PART"
+  mv -f -- "$APPIMAGE_PART" "$APPIMAGE_PATH"
+  APPIMAGE_PART=""
 fi
 
 # Extract verified AppImage when stamp changes and apply Ualo Option C brand icons & patches
@@ -77,7 +176,7 @@ APPDIR_STAMP="${EXPECTED_SHA256}:patch-v11"
 if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] || [[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$APPDIR_STAMP" ]]; then
   echo "Đang giải nén bộ gọi điện Desktop để áp dụng icon & bản vá Ualo..."
   STAGE_DIR="$DESKTOP_DIR/.extract-tmp"
-  rm -rf "$STAGE_DIR"
+  rm -rf -- "$STAGE_DIR"
   mkdir -p "$STAGE_DIR"
   (cd "$STAGE_DIR" && "$APPIMAGE_PATH" --appimage-extract >/dev/null)
   EXTRACTED_DIR=""
@@ -88,12 +187,12 @@ if [[ ! -d "$APPDIR_PATH" || -L "$APPDIR_PATH" || ! -x "$APPDIR_PATH/AppRun" ]] 
   fi
   if [[ -z "$EXTRACTED_DIR" || ! -x "$EXTRACTED_DIR/AppRun" ]]; then
     echo "Lỗi: Không tìm thấy AppDir/AppRun sau khi giải nén Zalo.AppImage." >&2
-    rm -rf "$STAGE_DIR"
     exit 1
   fi
-  rm -rf "$APPDIR_PATH"
-  mv "$EXTRACTED_DIR" "$APPDIR_PATH"
-  rm -rf "$STAGE_DIR"
+  rm -rf -- "$APPDIR_PATH"
+  mv -- "$EXTRACTED_DIR" "$APPDIR_PATH"
+  rm -rf -- "$STAGE_DIR"
+  STAGE_DIR=""
   chmod u+w "$APPDIR_PATH" 2>/dev/null || true
   chmod -R u+w "$APPDIR_PATH/app/pc-dist" "$APPDIR_PATH/app/main-dist" "$APPDIR_PATH/app/native/zcall" "$APPDIR_PATH/resources" "$APPDIR_PATH/usr/share/icons" 2>/dev/null || true
   printf '%s\n' "$APPDIR_STAMP" > "$STAMP_FILE"
@@ -110,8 +209,9 @@ cp -f "$TRAY_ICON_DIR/ualo.svg" "$ICON_SCALABLE_DIR/ualo.svg"
 cp -f "$TRAY_ICON_DIR/ualo-symbolic.svg" "$ICON_SCALABLE_DIR/ualo-symbolic.svg"
 cp -f "$TRAY_ICON_DIR/ualo-128.png" "$ICON_128_DIR/ualo.png"
 
-# Install desktop launcher with Dock actions and zalo:// scheme support
-cat > "$APPS_DIR/ualo.desktop" <<EOF
+# Install desktop launcher atomically with Dock actions and zalo:// scheme support
+DESKTOP_TMP="$(mktemp "$APPS_DIR/.ualo.desktop.XXXXXX")"
+cat > "$DESKTOP_TMP" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -145,7 +245,22 @@ Name=Thoát hẳn Ualo
 Exec=$BIN_DIR/ualo --quit
 EOF
 
-chmod 644 "$APPS_DIR/ualo.desktop"
+chmod 644 "$DESKTOP_TMP"
+mv -f -- "$DESKTOP_TMP" "$APPS_DIR/ualo.desktop"
+DESKTOP_TMP=""
+
+# Rewrite legacy or direct appdir autostart Exec lines to launch via the ualo wrapper
+AUTOSTART_FILE="$HOME/.config/autostart/zalo.desktop"
+if [[ -f "$AUTOSTART_FILE" ]]; then
+  sed -i -E \
+    -e "s#$HOME/\.local/share/(uzalo|zalo-lite)/#$DATA_DIR/#g" \
+    -e "s#^Exec=$DATA_DIR/desktop/appdir/(zalo|AppRun)([[:space:]]+--no-sandbox)?[[:space:]]+--hidden([[:space:]]+--no-sandbox)?[[:space:]]*\$#Exec=$BIN_DIR/ualo --minimized#" \
+    -e "s#^Exec=$DATA_DIR/desktop/appdir/(zalo|AppRun)([[:space:]]+--no-sandbox)?[[:space:]]*\$#Exec=$BIN_DIR/ualo#" \
+    "$AUTOSTART_FILE"
+fi
+
+# Clean legacy uzalo & zalo-lite artifacts only after the new ualo install succeeds
+cleanup_legacy_artifacts
 
 if command -v xdg-mime >/dev/null 2>&1; then
   xdg-mime default ualo.desktop x-scheme-handler/zalo || true
